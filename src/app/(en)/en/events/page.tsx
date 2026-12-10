@@ -1,5 +1,6 @@
 import EventsSection from "@/components/EventsSection";
 import Footer from "@/components/Footer";
+import JsonLd from "@/components/JsonLd";
 import { buildEventsJsonLd } from "@/content/events";
 import { buildEventsMetadata, buildBreadcrumbJsonLd } from "@/app/root-document";
 
@@ -10,12 +11,7 @@ export default function EventsPage() {
 
   return (
     <main className="pt-20">
-      {jsonLd.length > 0 && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        />
-      )}
+      <JsonLd data={jsonLd} />
       <EventsSection variant="full" />
       <Footer />
     </main>

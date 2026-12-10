@@ -55,7 +55,7 @@ export default function DesktopScrollPage() {
             {hero.tagline}
           </p>
           <h1
-            className="enter mt-3 text-[clamp(4rem,11vw,10.5rem)] font-bold leading-[0.88] tracking-[-0.045em]"
+            className="enter enter-solid mt-3 text-[clamp(4rem,11vw,10.5rem)] font-bold leading-[0.88] tracking-[-0.045em]"
             style={heroEnter(1, 32, 0.9)}
           >
             {hero.title}

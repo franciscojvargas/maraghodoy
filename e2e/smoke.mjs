@@ -105,8 +105,19 @@ try {
       })
     );
   // La bio va partida en un <span> por palabra para el revelado, así que hay que
-  // comparar sobre el texto sin etiquetas, no sobre el HTML crudo.
-  const plano = (html) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  // comparar sobre el texto sin etiquetas, no sobre el HTML crudo. Se recorre
+  // carácter a carácter y no con un `replace(/<[^>]+>/g, "")`: de una sola
+  // pasada, "<scr<b>ipt>" dejaría otra etiqueta; así no sobrevive ningún "<".
+  const plano = (html) => {
+    let text = "";
+    let inTag = false;
+    for (const ch of html) {
+      if (ch === "<") inTag = true;
+      else if (ch === ">") inTag = false;
+      else if (!inTag) text += ch;
+    }
+    return text.replace(/\s+/g, " ");
+  };
   const bioEs = plano(rawEs);
   const bioEn = plano(rawEn);
 
@@ -176,6 +187,19 @@ try {
   const rawEventos = await (await fetch(`${BASE}/eventos`)).text();
   const rawEventsEn = await (await fetch(`${BASE}/en/events`)).text();
   check("/eventos prerender español", rawEventos.includes(">Eventos<") && rawEventos.includes('<html lang="es"'));
+  // El JSON-LD va escapado ("<" como \u003c) y tiene que seguir siendo JSON.
+  const ldBlocks = [rawEs, rawEn, rawEventos, rawEventsEn].flatMap((html) =>
+    [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1])
+  );
+  const ldValid = ldBlocks.every((block) => {
+    try {
+      JSON.parse(block);
+      return !block.includes("<");
+    } catch {
+      return false;
+    }
+  });
+  check("JSON-LD: bloques válidos y sin \"<\" sin escapar", ldBlocks.length === 6 && ldValid, `${ldBlocks.length} bloques`);
   check("/en/events prerender inglés", rawEventsEn.includes(">Events<") && rawEventsEn.includes('<html lang="en"'));
   check("/eventos: el título es el h1", /<h1[^>]*>Eventos<\/h1>/.test(rawEventos) && /<h1[^>]*>Events<\/h1>/.test(rawEventsEn));
   check("/eventos hreflang cruzado", rawEventos.includes('href="https://www.maraghodoy.com/en/events"'));
@@ -250,6 +274,12 @@ try {
   });
   check("sin iframes de terceros al cargar", (await dp.locator("iframe").count()) === 0);
   check("menú cerrado: no cuenta como diálogo", (await dp.locator('[role="dialog"]').count()) === 0);
+  // El titular es el LCP: entra deslizando, nunca a opacidad 0, o el navegador
+  // no lo cuenta como pintado hasta que acaba la animación.
+  check(
+    "hero: el titular entra sin fundido (LCP)",
+    await dp.evaluate(() => getComputedStyle(document.querySelector("#presentacion h1")).animationName === "slide-in")
+  );
   const bodyFont = await dp.evaluate(() => getComputedStyle(document.body).fontFamily);
   check("tipografía Space Grotesk aplicada", bodyFont.includes("Space Grotesk"), bodyFont);
 
@@ -687,6 +717,15 @@ try {
   check(
     "móvil: /#rider abre el rider directamente",
     await eventually(() => mp.locator("h2", { hasText: /Technical Rider/ }).first().isVisible())
+  );
+
+  // Un hash mal formado no puede tirar la página: se queda en la presentación.
+  await mp.goto(`${BASE}/#%`, { waitUntil: "networkidle" });
+  await hydrated(mp);
+  await frames(mp);
+  check(
+    "móvil: un hash mal formado (/#%) abre la presentación",
+    (await mp.locator(".slider-track h1").isVisible()) && (await mp.evaluate(() => document.querySelector(".slider-track").children.length)) === 7
   );
 
   await mp.goto(`${BASE}/#contacto`, { waitUntil: "networkidle" });
