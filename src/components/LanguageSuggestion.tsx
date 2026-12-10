@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useLanguage, readPreferredLang, rememberLang } from "@/context/LanguageContext";
+import { useSlider } from "@/context/SliderContext";
 import { translations, type Lang } from "@/content";
 
 const emptySubscribe = () => () => {};
@@ -17,6 +18,7 @@ const enterStyle = { "--reveal-y": "-16px", "--reveal-delay": "600ms" } as CSSPr
  */
 export default function LanguageSuggestion() {
   const { lang, setLang } = useLanguage();
+  const { menuOpen } = useSlider();
   const preferred = useSyncExternalStore<Lang | null>(emptySubscribe, readPreferredLang, noPreference);
   const [dismissed, setDismissed] = useState(false);
 
@@ -27,6 +29,8 @@ export default function LanguageSuggestion() {
   return (
     <aside
       lang={preferred}
+      // Con el cajón abierto queda tapado por el fondo: que tampoco se enfoque.
+      inert={menuOpen}
       aria-label={t.langSuggestText}
       className="enter fixed inset-x-4 top-20 z-[9000] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-white/15 bg-neutral-950/95 py-2.5 pl-4 pr-2 text-sm shadow-2xl backdrop-blur-md md:inset-x-auto md:right-6"
       style={enterStyle}

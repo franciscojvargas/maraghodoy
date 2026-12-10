@@ -30,6 +30,7 @@ export const siteConfig = {
   socials: {
     instagram: "https://instagram.com/maraghodoy",
     soundcloud: "https://soundcloud.com/mara-ghodoy",
+    /** Un vídeo, no un canal: se enlaza desde los iconos pero no va al `sameAs`. */
     youtube: "https://youtu.be/vWLnck3Br4k",
     tiktok: "https://www.tiktok.com/@maraghodoy",
     /** Vacío no se pinta. `as string` porque `as const` lo fijaría a "". */
@@ -45,10 +46,6 @@ export const siteConfig = {
       title: "Electrolunch (07/04/2026)",
     },
   ],
-  downloads: {
-    pressKitPdf: "https://drive.google.com/drive/folders/1hBNHAowXAhwakbR0eZweSXjTt4NhztuP?usp=sharing",
-    mediaFolder: "https://drive.google.com/drive/folders/1hBNHAowXAhwakbR0eZweSXjTt4NhztuP?usp=sharing",
-  },
 } as const;
 
 /** Nodo canónico del artista. Los MusicEvent lo referencian en vez de duplicarlo. */

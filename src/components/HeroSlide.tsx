@@ -43,7 +43,7 @@ export default function HeroSlide() {
           {t.heroSwipeHint}
         </span>
         <svg
-          className="w-6 h-6 text-white/85 animate-bounce drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+          className="w-6 h-6 text-white/85 animate-bounce motion-reduce:animate-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"

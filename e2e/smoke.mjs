@@ -15,6 +15,59 @@ function check(name, ok, detail = "") {
   if (!ok) failures++;
 }
 
+/**
+ * Espera a que `fn` dé algo cierto y lo devuelve; si no llega a tiempo, devuelve
+ * lo último que dio. Sustituye a las esperas fijas: se sigue en cuanto se
+ * cumple la condición, y sólo se agota el plazo cuando de verdad falla.
+ */
+async function eventually(fn, { timeout = 6000, interval = 50 } = {}) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    let value;
+    try {
+      value = await fn();
+    } catch {
+      // Una navegación a medias tira el evaluate: se reintenta.
+      value = false;
+    }
+    if (value || Date.now() > deadline) return value;
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
+}
+
+/** El cajón se monta en un portal al hidratar: si está, la página ya responde. */
+const hydrated = (page) => page.waitForSelector(".drawer-panel", { state: "attached" });
+
+/** Dos fotogramas: lo justo para que el navegador aplique estilos y observadores. */
+const frames = (page) =>
+  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+/** Arriba del todo y en seco: `html` tiene scroll suave y tardaría en llegar. */
+const toTop = async (page) => {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForFunction(() => window.scrollY === 0);
+};
+
+/** Espera a que termine un scroll suave: seis fotogramas seguidos sin moverse. */
+const scrollSettled = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let last = window.scrollY;
+        let still = 0;
+        const tick = () => {
+          if (window.scrollY === last) {
+            if (++still >= 6) return resolve();
+          } else {
+            still = 0;
+            last = window.scrollY;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      })
+  );
+
 const server = spawn("npx", ["serve", "out", "-l", String(PORT)], {
   stdio: "ignore",
   shell: process.platform === "win32",
@@ -52,13 +105,26 @@ try {
   check("/ html lang es", rawEs.includes('<html lang="es"'));
   check("/en prerender inglés", bioEn.includes("rooted in hardgroove"));
   check("/en html lang en", rawEn.includes('<html lang="en"'));
-  check("hreflang presente", rawEs.includes('hrefLang="en"'));
+  check(
+    "hreflang presente",
+    rawEs.includes('<link rel="alternate" hrefLang="en" href="https://www.maraghodoy.com/en"/>')
+  );
   check("JSON-LD presente", rawEs.includes('"@type":"Person"'));
   check("robots.txt", (await fetch(`${BASE}/robots.txt`)).ok);
   const sitemapXml = await (await fetch(`${BASE}/sitemap.xml`)).text();
   check("sitemap.xml con hreflang", sitemapXml.includes('hreflang="en"'));
+  check("sitemap.xml sin la fecha del build", !sitemapXml.includes("<lastmod>"));
   check("og.jpg", (await fetch(`${BASE}/images/og.jpg`)).ok);
-  check("hreflang x-default", rawEs.includes('hrefLang="x-default"'));
+  check("hreflang x-default", rawEs.includes('<link rel="alternate" hrefLang="x-default"'));
+  // El conmutador de idioma son enlaces: la otra versión se alcanza sin JS.
+  check(
+    "conmutador de idioma: enlaces en el HTML",
+    /<a href="\/en" hrefLang="en"/.test(rawEs) && /<a href="\/" hrefLang="es"/.test(rawEn)
+  );
+  // `sameAs` sólo lleva perfiles: el vídeo de YouTube es del canal de otro.
+  const sameAs = rawEs.match(/"sameAs":\[[^\]]*\]/)?.[0] ?? "";
+  check("JSON-LD: sameAs sin el vídeo de YouTube", sameAs.includes("instagram.com") && !sameAs.includes("youtu"), sameAs);
+  check("sin enlaces a Google Drive", !rawEs.includes("drive.google.com") && !rawEn.includes("drive.google.com"));
   // El host que sirve Vercel es www: sin él, canonical y hreflang apuntan a una redirección.
   check(
     "canonical en el host www",
@@ -99,6 +165,25 @@ try {
   check("/eventos: nav enlaza a la home", rawEventos.includes('href="/#media"'));
   check("/eventos: el logo del header lleva a la home", rawEventos.includes('href="/"'));
   check("/en/events: el logo del header lleva a /en", rawEventsEn.includes('href="/en"'));
+  check(
+    "/en/events: el conmutador enlaza a /eventos",
+    /<a href="\/eventos" hrefLang="es"/.test(rawEventsEn) && /<a href="\/en\/events" hrefLang="en"/.test(rawEventos)
+  );
+  check(
+    "/en/events: las notas van en inglés",
+    rawEventsEn.includes("next to Torre Sevilla") && !rawEventsEn.includes("junto a") && rawEventos.includes("junto a Torre Sevilla")
+  );
+
+  // La 404 es un documento propio: con dos layouts raíz no hereda ninguno.
+  const res404 = await fetch(`${BASE}/no-existe`);
+  const raw404 = await res404.text();
+  check(
+    "404: documento con lang, título y noindex",
+    res404.status === 404 &&
+      raw404.includes('<html lang="es"') &&
+      raw404.includes("<title>404 | Mara Ghodoy</title>") &&
+      raw404.includes('<meta name="robots" content="noindex"/>')
+  );
 
   // Las aserciones de listado valen igual con la lista vacía que poblada.
   const eventDates = [...rawEventos.matchAll(/dateTime="([^"]+)"/g)].map((m) => Date.parse(m[1]));
@@ -133,6 +218,7 @@ try {
   const pageErrors = [];
   dp.on("pageerror", (e) => pageErrors.push(e.message));
   await dp.goto(BASE, { waitUntil: "networkidle" });
+  await hydrated(dp);
 
   const thirdParty = [];
   dp.on("request", (r) => {
@@ -147,22 +233,48 @@ try {
   const bodyFont = await dp.evaluate(() => getComputedStyle(document.body).fontFamily);
   check("tipografía Space Grotesk aplicada", bodyFont.includes("Space Grotesk"), bodyFont);
 
+  // El anillo de foco no deforma el botón: un `rounded-full` enfocado con el
+  // teclado sigue siendo redondo.
+  for (let i = 0; i < 15; i++) {
+    await dp.keyboard.press("Tab");
+    if (await dp.evaluate(() => document.activeElement?.matches('#presentacion a[href="#media"]'))) break;
+  }
+  const focusRing = await dp.evaluate(() => {
+    const el = document.activeElement;
+    const style = getComputedStyle(el);
+    return {
+      enfocado: el.matches('#presentacion a[href="#media"]:focus-visible'),
+      radio: parseFloat(style.borderTopLeftRadius),
+      anillo: style.outlineStyle,
+    };
+  });
+  check(
+    "foco: el botón del hero enfocado sigue redondo y con anillo",
+    focusRing.enfocado && focusRing.radio > 100 && focusRing.anillo === "solid",
+    JSON.stringify(focusRing)
+  );
+
   // Las entradas al hacer scroll tienen que acabar todas visibles.
   const alto = await dp.evaluate(() => document.documentElement.scrollHeight);
   for (let y = 0; y < alto; y += 500) {
-    await dp.evaluate((top) => window.scrollTo(0, top), y);
-    await dp.waitForTimeout(80);
+    await dp.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+    await frames(dp);
   }
-  await dp.waitForTimeout(2000);
-  const entradas = await dp.evaluate(() => {
-    const els = [...document.querySelectorAll(".reveal, [data-inview] > .reveal-item")].filter(
-      (el) => el.offsetParent !== null
-    );
-    return {
-      total: els.length,
-      visibles: els.filter((el) => parseFloat(getComputedStyle(el).opacity) > 0.99).length,
-    };
+  const entradasVistas = () =>
+    dp.evaluate(() => {
+      const els = [...document.querySelectorAll(".reveal, [data-inview] > .reveal-item")].filter(
+        (el) => el.offsetParent !== null
+      );
+      return {
+        total: els.length,
+        visibles: els.filter((el) => parseFloat(getComputedStyle(el).opacity) > 0.99).length,
+      };
+    });
+  await eventually(async () => {
+    const e = await entradasVistas();
+    return e.total > 0 && e.visibles === e.total;
   });
+  const entradas = await entradasVistas();
   check(
     "entradas: todos los bloques terminan visibles",
     entradas.total > 0 && entradas.visibles === entradas.total,
@@ -174,6 +286,10 @@ try {
     "galería: la rejilla pinta miniaturas, no originales",
     (await dp.locator('#media button img[src*="/gallery/thumbs/"]').count()) === 6 &&
       (await dp.locator('#media button img[src*="/gallery/gallery-"]').count()) === 0
+  );
+  check(
+    "galería: el alt sale del locale",
+    (await dp.locator('#media button img[alt="Mara Ghodoy — foto de prensa 1"]').count()) === 1
   );
   const rotas = await dp.evaluate(() =>
     [...document.images].filter((i) => i.offsetParent !== null && i.complete && i.naturalWidth === 0).map((i) => i.src)
@@ -188,7 +304,7 @@ try {
     const top = el.getBoundingClientRect().top + scrollY;
     const at = async (y) => {
       window.scrollTo({ top: y, behavior: "instant" });
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       return getComputedStyle(el).transform;
     };
     return [await at(top - 500), await at(top + 300)];
@@ -196,36 +312,39 @@ try {
   check("bio: el paralaje responde al scroll", paralaje === null || paralaje[0] !== paralaje[1], String(paralaje));
 
   // La barra marca la sección que está a la vista.
-  const activo = () => dp.evaluate(() => document.querySelector("header [aria-current]")?.textContent ?? "");
+  const activo = () => dp.evaluate(() => document.querySelector("header [aria-current]:not([hreflang])")?.textContent ?? "");
   await dp.locator("#rider").scrollIntoViewIfNeeded();
   await dp.evaluate(() => window.scrollBy(0, 200));
-  await dp.waitForTimeout(700);
+  await eventually(async () => (await activo()) === "Technical Rider");
   check("nav: marca Technical Rider al pasar por él", (await activo()) === "Technical Rider", await activo());
-  await dp.evaluate(() => window.scrollTo(0, 0));
-  await dp.waitForTimeout(900);
+  await toTop(dp);
+  await eventually(async () => (await activo()) === "Presentación");
   check("nav: arriba marca Presentación", (await activo()) === "Presentación", await activo());
 
   // Los botones del hero bajan a su sección.
   await dp.locator('#presentacion a[href="#contacto"]').click();
-  await dp.waitForTimeout(1800);
+  await scrollSettled(dp);
   check(
     "hero: Booking baja a Contacto",
-    await dp.evaluate(() => {
-      const r = document.getElementById("contacto").getBoundingClientRect();
-      return r.top < innerHeight * 0.6 && r.bottom > 0;
-    })
+    await eventually(() =>
+      dp.evaluate(() => {
+        const r = document.getElementById("contacto").getBoundingClientRect();
+        return r.top < innerHeight * 0.6 && r.bottom > 0;
+      })
+    )
   );
-  await dp.evaluate(() => window.scrollTo(0, 0));
-  await dp.waitForTimeout(900);
+  await toTop(dp);
   await dp.locator('#presentacion a[href="#media"]').click();
-  await dp.waitForTimeout(1800);
+  await scrollSettled(dp);
+  // El aria-label del reproductor sale del locale: "Reproducir" en español.
   check(
     "hero: Escuchar deja el reproductor a la vista",
-    await dp.locator('#media button[aria-label^="Play: Electrolunch"]').isVisible() &&
-      (await dp.evaluate(() => {
-        const r = document.querySelector('#media button[aria-label^="Play: Electrolunch"]').getBoundingClientRect();
-        return r.top >= 0 && r.bottom <= innerHeight;
-      }))
+    await eventually(() =>
+      dp.evaluate(() => {
+        const r = document.querySelector('#media button[aria-label^="Reproducir: Electrolunch"]')?.getBoundingClientRect();
+        return !!r && r.top >= 0 && r.bottom <= innerHeight;
+      })
+    )
   );
 
   // Copiar la bio deja en el portapapeles el texto de prensa entero.
@@ -233,40 +352,56 @@ try {
   const bioBtn = dp.locator("#media button", { hasText: "Biografía" });
   await bioBtn.scrollIntoViewIfNeeded();
   await bioBtn.click();
-  await dp.waitForTimeout(300);
+  // La confirmación dura 2,5 s: se mira antes que el portapapeles.
+  check("copiar bio: confirma en pantalla", await eventually(async () => (await bioBtn.innerText()).includes("copiada")));
   const clip = await dp.evaluate(() => navigator.clipboard.readText());
   check(
     "copiar bio: el portapapeles lleva los cinco párrafos",
     clip.includes("hardgroove y el hypnotic") && clip.includes("Grace Dahl") && clip.split("\n\n").length === 5,
     `${clip.length} caracteres`
   );
-  check("copiar bio: confirma en pantalla", (await bioBtn.innerText()).includes("copiada"));
+  // Fuera las tarjetas de Drive: en ese bloque sólo queda la de la bio.
+  check(
+    "prensa: sin tarjetas de descarga",
+    (await dp.locator('#media a[href*="drive.google.com"]').count()) === 0 &&
+      (await dp.locator("#media h3", { hasText: "Prensa" }).count()) === 1
+  );
 
-  await dp.evaluate(() => window.scrollTo(0, 0));
-  await dp.waitForTimeout(600);
+  await toTop(dp);
 
-  await dp.locator("button", { hasText: "EN" }).first().click();
-  await dp.waitForTimeout(400);
+  await dp.locator('header a[hreflang="en"]').click();
+  await dp.waitForURL(`${BASE}/en`);
   check("toggle EN cambia URL a /en", (await dp.evaluate(() => location.pathname)) === "/en");
-  check("toggle EN cambia html lang", (await dp.evaluate(() => document.documentElement.lang)) === "en");
+  check(
+    "toggle EN cambia html lang",
+    await eventually(() => dp.evaluate(() => document.documentElement.lang === "en"))
+  );
+  await hydrated(dp);
 
   await dp.locator("#principal").scrollIntoViewIfNeeded();
-  await dp.waitForTimeout(600);
   await dp.mouse.wheel(0, 600);
-  // El contenedor tarda ~1 s en aparecer, luego 850 ms de espera y ~52 ms por
+  // El contenedor tarda ~1 s en aparecer, luego 250 ms de espera y ~62 ms por
   // palabra: un bloque largo necesita bastante más que el fundido solo.
-  await dp.waitForTimeout(6000);
-  const revelado = await dp.evaluate(() => {
-    const visibles = [...document.querySelectorAll("[data-reveal]")].filter(
-      (el) => el.offsetParent !== null && el.getAttribute("data-reveal") === "run"
-    );
-    const palabras = visibles.flatMap((el) => [...el.querySelectorAll(".reveal-word")]);
-    return {
-      bloques: visibles.length,
-      total: palabras.length,
-      opacas: palabras.filter((w) => parseFloat(getComputedStyle(w).opacity) > 0.99).length,
-    };
-  });
+  const reveladoVisto = () =>
+    dp.evaluate(() => {
+      const visibles = [...document.querySelectorAll("[data-reveal]")].filter(
+        (el) => el.offsetParent !== null && el.getAttribute("data-reveal") === "run"
+      );
+      const palabras = visibles.flatMap((el) => [...el.querySelectorAll(".reveal-word")]);
+      return {
+        bloques: visibles.length,
+        total: palabras.length,
+        opacas: palabras.filter((w) => parseFloat(getComputedStyle(w).opacity) > 0.99).length,
+      };
+    });
+  await eventually(
+    async () => {
+      const r = await reveladoVisto();
+      return r.bloques > 0 && r.total > 0 && r.opacas === r.total;
+    },
+    { timeout: 12000 }
+  );
+  const revelado = await reveladoVisto();
   check(
     "bio: el revelado termina con todo el texto visible",
     revelado.bloques > 0 && revelado.total > 0 && revelado.opacas === revelado.total,
@@ -274,51 +409,56 @@ try {
   );
 
   await dp.locator("#rider").scrollIntoViewIfNeeded();
-  await dp.waitForTimeout(400);
   const riderItems = await dp.locator("#rider li").count();
   const riderCols = await dp.locator("#rider .rounded-2xl > div > div").count();
   check("rider: los tres grupos con sus 12 líneas", riderItems === 12, `${riderItems} líneas`);
   check("rider: dos columnas en escritorio", riderCols === 2, `${riderCols} columnas`);
 
-  await dp.locator('#media').scrollIntoViewIfNeeded();
-  await dp.waitForTimeout(1000);
+  // La página está ya en inglés: el reproductor se anuncia como "Play".
   const ytFacade = dp.locator('button[aria-label^="Play: Mara Ghodoy"]').first();
   await ytFacade.scrollIntoViewIfNeeded();
   await ytFacade.click();
-  await dp.waitForTimeout(1200);
-  check("facade YouTube carga iframe al click", (await dp.locator('iframe[src*="youtube"]').count()) === 1);
+  check(
+    "facade YouTube carga iframe al click",
+    await eventually(async () => (await dp.locator('iframe[src*="youtube"]').count()) === 1)
+  );
+
+  const lightbox = dp.locator('[role="dialog"][aria-modal="true"]').first();
+  const lightboxOpen = () => eventually(() => lightbox.isVisible());
+  const lightboxClosed = () => eventually(async () => (await dp.locator('[role="dialog"]').count()) === 0);
 
   const thumb = dp.locator('button:has(img[src*="gallery"])').first();
   await thumb.scrollIntoViewIfNeeded();
   await thumb.click();
-  await dp.waitForTimeout(400);
-  check("lightbox abre", await dp.locator('[role="dialog"][aria-modal="true"]').first().isVisible());
+  check("lightbox abre", await lightboxOpen());
   const lbSrc = () => dp.locator('[role="dialog"] img').first().getAttribute("src");
   const lb1 = await lbSrc();
   check("lightbox: abre el original, no la miniatura", !!lb1 && !lb1.includes("/thumbs/"), lb1 ?? "");
   await dp.keyboard.press("ArrowRight");
-  await dp.waitForTimeout(600);
-  check("lightbox: la flecha cambia de foto y queda visible",
-    (await lbSrc()) !== lb1 &&
-      (await dp.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[role="dialog"] img')).opacity))) > 0.99
+  check(
+    "lightbox: la flecha cambia de foto y queda visible",
+    await eventually(
+      async () =>
+        (await lbSrc()) !== lb1 &&
+        (await dp.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[role="dialog"] img')).opacity))) > 0.99
+    )
   );
   await dp.keyboard.press("Escape");
-  await dp.waitForTimeout(300);
-  check("lightbox cierra con Escape", (await dp.locator('[role="dialog"]').count()) === 0);
+  check("lightbox cierra con Escape", await lightboxClosed());
 
   await dp.goto(`${BASE}/eventos`, { waitUntil: "networkidle" });
-  await dp.waitForTimeout(600);
+  await hydrated(dp);
 
   // A la misma página en el otro idioma, no a la home.
-  await dp.locator("button", { hasText: "EN" }).first().click();
-  await dp.waitForTimeout(1200);
+  await dp.locator('header a[hreflang="en"]').click();
+  await eventually(() => dp.evaluate(() => location.pathname === "/en/events"));
   check(
     "/eventos: el toggle EN lleva a /en/events",
     (await dp.evaluate(() => location.pathname)) === "/en/events",
     await dp.evaluate(() => location.pathname)
   );
   await dp.goto(`${BASE}/eventos`, { waitUntil: "networkidle" });
-  await dp.waitForTimeout(600);
+  await hydrated(dp);
 
   const posterThumbs = dp.locator('button:has(img[src*="/images/events/"])');
   const posterCount = await posterThumbs.count();
@@ -326,28 +466,30 @@ try {
   if (posterCount > 0) {
     // La miniatura es un derivado 4:5; el visor debe abrir el cartel entero.
     await posterThumbs.first().click();
-    await dp.waitForTimeout(500);
-    const dialog = dp.locator('[role="dialog"][aria-modal="true"]').first();
-    check("/eventos: cartel abre el visor", await dialog.isVisible());
-    const fullSrc = await dialog.locator("img").first().getAttribute("src");
+    check("/eventos: cartel abre el visor", await lightboxOpen());
+    const fullSrc = await lightbox.locator("img").first().getAttribute("src");
     check(
       "/eventos: el visor carga el cartel entero, no la miniatura",
       !!fullSrc && fullSrc.includes("/images/events/") && !fullSrc.includes("-thumb"),
       fullSrc ?? "sin src"
     );
     await dp.keyboard.press("Escape");
-    await dp.waitForTimeout(300);
+    await lightboxClosed();
 
     // Se pulsa el nombre de la sala, que cae fuera del botón del cartel.
     await dp.locator("#eventos li p, main li p").first().click();
-    await dp.waitForTimeout(500);
-    check(
-      "/eventos: la fila entera abre el visor",
-      await dp.locator('[role="dialog"][aria-modal="true"]').first().isVisible()
-    );
+    check("/eventos: la fila entera abre el visor", await lightboxOpen());
     await dp.keyboard.press("Escape");
-    await dp.waitForTimeout(300);
+    await lightboxClosed();
   }
+
+  // La 404 es un documento entero: con su fuente, y el enlace vuelve a la home.
+  await dp.goto(`${BASE}/no-existe`, { waitUntil: "networkidle" });
+  const font404 = await dp.evaluate(() => getComputedStyle(document.querySelector("h1")).fontFamily);
+  check("404: tipografía del sitio", font404.includes("Space Grotesk"), font404);
+  await dp.locator("a", { hasText: "Volver al inicio" }).click();
+  await dp.waitForURL(`${BASE}/`);
+  check("404: el enlace vuelve a la home", await eventually(() => dp.locator("#presentacion h1").isVisible()));
   await desktop.close();
 
   // Un navegador en inglés en `/`: la página sigue en español —si no, Google la
@@ -356,18 +498,20 @@ try {
   const ep = await english.newPage();
   ep.on("pageerror", (e) => pageErrors.push(e.message));
   await ep.goto(BASE, { waitUntil: "networkidle" });
-  await ep.waitForTimeout(1200);
+  await hydrated(ep);
   check(
     "navegador en inglés: / sigue en español",
     (await ep.evaluate(() => document.documentElement.lang)) === "es" &&
       (await ep.locator("#principal").innerText()).includes("hardgroove y el hypnotic")
   );
   const sugerencia = ep.locator("aside", { hasText: "also available in English" });
-  check("navegador en inglés: se sugiere /en", await sugerencia.isVisible());
+  check("navegador en inglés: se sugiere /en", await eventually(() => sugerencia.isVisible()));
   await sugerencia.getByRole("button", { name: "View in English" }).click();
   await ep.waitForURL(`${BASE}/en`);
   check("la sugerencia lleva a /en", (await ep.evaluate(() => location.pathname)) === "/en");
-  await ep.waitForTimeout(1200);
+  // Hidratada la página, la sugerencia ya habría salido si fuera a salir.
+  await hydrated(ep);
+  await frames(ep);
   check("en /en ya no se sugiere nada", (await ep.locator("aside[lang]").count()) === 0);
   await english.close();
 
@@ -380,78 +524,130 @@ try {
   const mp = await mobile.newPage();
   mp.on("pageerror", (e) => pageErrors.push(e.message));
   await mp.goto(BASE, { waitUntil: "networkidle" });
-  await mp.waitForTimeout(500);
+  await hydrated(mp);
   check("móvil: slider visible", await mp.locator("h1").first().isVisible());
 
-  // El slider se mueve con una transición CSS: tras deslizar, el pase 2 ocupa la pantalla.
   const trackY = () =>
     mp.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector(".slider-track")).transform).m42);
+  /** Espera a que el slider llegue a `y` y devuelve dónde ha quedado. */
+  const trackAt = async (y) => {
+    await eventually(async () => (await trackY()) === y);
+    return trackY();
+  };
+
+  // Tabular no descuadra el slider: sólo el pase a la vista admite foco, así
+  // que el navegador no tiene por qué desplazar el contenedor para enseñar otro.
+  for (let i = 0; i < 6; i++) await mp.keyboard.press("Tab");
+  const tabbed = await mp.evaluate(() => {
+    const track = document.querySelector(".slider-track");
+    return {
+      scroll: track.parentElement.scrollTop,
+      heroTop: Math.round(document.querySelector("h1").closest("[inert], .slider-track > div").getBoundingClientRect().top),
+      inertes: [...track.children].filter((slide) => slide.inert).length,
+      pases: track.children.length,
+    };
+  });
+  check(
+    "móvil: tabular no desplaza el slider",
+    tabbed.scroll === 0 && tabbed.heroTop === 0 && tabbed.inertes === tabbed.pases - 1,
+    JSON.stringify(tabbed)
+  );
+
+  // El slider se mueve con una transición CSS: tras deslizar, el pase 2 ocupa la pantalla.
   await mp.keyboard.press("ArrowDown");
-  await mp.waitForTimeout(700);
-  check("móvil: flecha abajo avanza un pase exacto", (await trackY()) === -844, `${await trackY()}px`);
+  check("móvil: flecha abajo avanza un pase exacto", (await trackAt(-844)) === -844, `${await trackY()}px`);
   await mp.evaluate(() => {
     const el = document.querySelector(".slider-track").parentElement;
     const touch = (y) => [new Touch({ identifier: 1, target: el, clientX: 200, clientY: y })];
     el.dispatchEvent(new TouchEvent("touchstart", { touches: touch(600), changedTouches: touch(600), bubbles: true }));
     el.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: touch(300), bubbles: true }));
   });
-  await mp.waitForTimeout(700);
-  check("móvil: deslizar avanza otro pase", (await trackY()) === -1688, `${await trackY()}px`);
+  check("móvil: deslizar avanza otro pase", (await trackAt(-1688)) === -1688, `${await trackY()}px`);
   // Un giro recoloca en seco y sin borde negro: el pase sigue llenando la pantalla.
   await mp.setViewportSize({ width: 390, height: 700 });
-  await mp.waitForTimeout(500);
-  check("móvil: al cambiar el alto el pase sigue encajado", (await trackY()) === -1400, `${await trackY()}px`);
+  check("móvil: al cambiar el alto el pase sigue encajado", (await trackAt(-1400)) === -1400, `${await trackY()}px`);
   await mp.setViewportSize({ width: 390, height: 844 });
-  await mp.waitForTimeout(500);
+  await trackAt(-1688);
   await mp.keyboard.press("Home");
-  await mp.waitForTimeout(700);
-  check("móvil: Home vuelve al hero", (await trackY()) === 0, `${await trackY()}px`);
+  check("móvil: Home vuelve al hero", (await trackAt(0)) === 0, `${await trackY()}px`);
 
   // Botones del hero en móvil: conmutan de sección y dejan el hash.
   await mp.locator('a[href="#contacto"]:visible').first().click();
-  await mp.waitForTimeout(800);
   check(
     "móvil: Booking del hero abre Contacto",
-    (await mp.evaluate(() => location.hash)) === "#contacto" &&
-      (await mp.locator('a[href^="mailto:"]').first().isVisible())
+    await eventually(
+      async () =>
+        (await mp.evaluate(() => location.hash)) === "#contacto" &&
+        (await mp.locator('a[href^="mailto:"]').first().isVisible())
+    )
   );
   await mp.goBack();
-  await mp.waitForTimeout(800);
-  check("móvil: Atrás desde Contacto vuelve al hero", await mp.locator("h1").first().isVisible());
+  check("móvil: Atrás desde Contacto vuelve al hero", await eventually(() => mp.locator("h1").first().isVisible()));
 
   // Cajón: cerrado es inerte; abierto atrapa el foco; Escape lo cierra y lo devuelve.
   const drawer = mp.locator(".drawer-panel");
-  check("móvil: cajón cerrado inerte y oculto",
-    (await drawer.evaluate((el) => el.inert && getComputedStyle(el).visibility === "hidden")));
-  await mp.locator("header button[aria-expanded]").click();
-  await mp.waitForTimeout(500);
-  check("móvil: cajón abierto dentro de pantalla",
-    await drawer.evaluate((el) => !el.inert && Math.round(el.getBoundingClientRect().right) === innerWidth));
-  check("móvil: el foco entra en el cajón", await mp.evaluate(() => !!document.activeElement?.closest(".drawer-panel")));
+  const burger = mp.locator("header button[aria-expanded]");
+  const drawerClosed = () =>
+    eventually(() => drawer.evaluate((el) => el.inert && getComputedStyle(el).visibility === "hidden"));
+  const drawerOpen = () =>
+    eventually(() => drawer.evaluate((el) => !el.inert && Math.round(el.getBoundingClientRect().right) === innerWidth));
+  check("móvil: cajón cerrado inerte y oculto", await drawerClosed());
+  await burger.click();
+  check("móvil: cajón abierto dentro de pantalla", await drawerOpen());
+  check(
+    "móvil: el foco entra en el cajón",
+    await eventually(() => mp.evaluate(() => !!document.activeElement?.closest(".drawer-panel")))
+  );
+  // Abierto, el fondo queda inerte y las flechas ya no mueven el slider de detrás.
+  await mp.keyboard.press("ArrowDown");
+  await frames(mp);
+  check(
+    "móvil: con el cajón abierto el fondo es inerte y el slider no se mueve",
+    await mp.evaluate(() => {
+      const track = document.querySelector(".slider-track");
+      return !!track.closest("[inert]") && track.style.transform === "translate3d(0px, 0px, 0px)";
+    }),
+    await mp.evaluate(() => document.querySelector(".slider-track").style.transform)
+  );
+  // El botón de cierre está en la cabecera, fuera del cajón: tabulando se llega.
+  let llegaAlCierre = false;
+  for (let i = 0; i < 14 && !llegaAlCierre; i++) {
+    await mp.keyboard.press("Tab");
+    llegaAlCierre = await mp.evaluate(() => document.activeElement === document.querySelector("header button[aria-expanded]"));
+  }
+  check("móvil: tabulando en el cajón se llega al botón de cierre", llegaAlCierre);
+  await mp.keyboard.press("Tab");
+  check(
+    "móvil: del botón de cierre el foco vuelve al cajón",
+    await mp.evaluate(() => !!document.activeElement?.closest(".drawer-panel"))
+  );
   await mp.keyboard.press("Escape");
-  await mp.waitForTimeout(500);
-  check("móvil: Escape cierra el cajón y devuelve el foco",
-    (await drawer.evaluate((el) => el.inert && getComputedStyle(el).visibility === "hidden")) &&
-      (await mp.evaluate(() => !!document.activeElement?.closest("header"))));
+  check(
+    "móvil: Escape cierra el cajón y devuelve el foco",
+    (await drawerClosed()) &&
+      (await eventually(() => mp.evaluate(() => !!document.activeElement?.closest("header"))))
+  );
 
-  await mp.locator("header button[aria-expanded]").click();
-  await mp.waitForTimeout(500);
+  await burger.click();
   await mp.locator('[role="dialog"] button', { hasText: "Media" }).click();
-  await mp.waitForTimeout(800);
-  check("móvil: sección Media abre", await mp.locator("h3", { hasText: /Imágenes|Images/ }).first().isVisible());
+  check(
+    "móvil: sección Media abre",
+    await eventually(() => mp.locator("h3", { hasText: /Imágenes|Images/ }).first().isVisible())
+  );
   // Se baja hasta el final, donde está "Ver más": la siguiente sección tiene que
   // abrirse arriba y no heredar este scroll.
   await mp.evaluate(() => {
     const shell = document.querySelector("[data-section-shell]");
     if (shell) shell.scrollTop = shell.scrollHeight;
   });
-  await mp.waitForTimeout(300);
 
-  await mp.locator("header button[aria-expanded]").click();
-  await mp.waitForTimeout(500);
+  await drawerClosed();
+  await burger.click();
   await mp.locator('[role="dialog"] button', { hasText: /Eventos|Events/ }).click();
-  await mp.waitForTimeout(800);
-  check("móvil: sección Eventos abre", await mp.locator("h2", { hasText: /Eventos|Events/ }).first().isVisible());
+  check(
+    "móvil: sección Eventos abre",
+    await eventually(() => mp.locator("h2", { hasText: /Eventos|Events/ }).first().isVisible())
+  );
   const shellTop = await mp.evaluate(() => document.querySelector("[data-section-shell]")?.scrollTop ?? -1);
   check("móvil: la sección nueva se abre arriba, sin el scroll de la anterior", shellTop === 0, `scrollTop ${shellTop}`);
 
@@ -462,21 +658,19 @@ try {
     await mp.evaluate(() => location.hash)
   );
   await mp.goBack();
-  await mp.waitForTimeout(800);
   check(
     "móvil: Atrás vuelve a la sección anterior",
-    await mp.locator("h3", { hasText: /Imágenes|Images/ }).first().isVisible()
+    await eventually(() => mp.locator("h3", { hasText: /Imágenes|Images/ }).first().isVisible())
   );
 
   await mp.goto(`${BASE}/#rider`, { waitUntil: "networkidle" });
-  await mp.waitForTimeout(900);
   check(
     "móvil: /#rider abre el rider directamente",
-    await mp.locator("h2", { hasText: /Technical Rider/ }).first().isVisible()
+    await eventually(() => mp.locator("h2", { hasText: /Technical Rider/ }).first().isVisible())
   );
 
   await mp.goto(`${BASE}/#contacto`, { waitUntil: "networkidle" });
-  await mp.waitForTimeout(900);
+  await eventually(() => mp.locator('a[href^="mailto:"]').first().isVisible());
   const email = await mp.evaluate(() => {
     const link = document.querySelector('a[href^="mailto:"]');
     const spans = link ? [...link.querySelectorAll("span")] : [];
@@ -493,10 +687,11 @@ try {
 
   // /eventos scrollea como una página normal: la cabecera necesita su fondo.
   await mp.goto(`${BASE}/eventos`, { waitUntil: "networkidle" });
-  await mp.waitForTimeout(600);
-  await mp.evaluate(() => window.scrollTo(0, 600));
-  await mp.waitForTimeout(500);
-  const headerBg = await mp.evaluate(() => getComputedStyle(document.querySelector("header")).backgroundColor);
+  await hydrated(mp);
+  await mp.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
+  const headerBgOf = () => mp.evaluate(() => getComputedStyle(document.querySelector("header")).backgroundColor);
+  await eventually(async () => !["rgba(0, 0, 0, 0)", "transparent"].includes(await headerBgOf()));
+  const headerBg = await headerBgOf();
   check(
     "móvil: en /eventos la cabecera toma fondo al hacer scroll",
     headerBg !== "rgba(0, 0, 0, 0)" && headerBg !== "transparent",
@@ -516,13 +711,19 @@ try {
       (await np.locator('#contacto a[href^="mailto:"]').isVisible())
   );
   // Las entradas `.enter` del hero son CSS y arrancan a opacidad 0: se espera a que acaben.
-  await np.waitForTimeout(2500);
-  const ocultosSinJs = await np.evaluate(() =>
-    [...document.querySelectorAll("main *")]
-      .filter((el) => el.offsetParent !== null && parseFloat(getComputedStyle(el).opacity) === 0)
-      .map((el) => `${el.tagName}.${String(el.className).slice(0, 40)}`)
-  );
+  const ocultosSinJsDe = () =>
+    np.evaluate(() =>
+      [...document.querySelectorAll("main *")]
+        .filter((el) => el.offsetParent !== null && parseFloat(getComputedStyle(el).opacity) === 0)
+        .map((el) => `${el.tagName}.${String(el.className).slice(0, 40)}`)
+    );
+  await eventually(async () => (await ocultosSinJsDe()).length === 0);
+  const ocultosSinJs = await ocultosSinJsDe();
   check("sin JS: ningún elemento a opacidad 0", ocultosSinJs.length === 0, ocultosSinJs.join(" | "));
+  // El cambio de idioma es un enlace: sin JS también lleva a /en.
+  await np.locator('header a[hreflang="en"]').click();
+  await np.waitForURL(`${BASE}/en`);
+  check("sin JS: el conmutador de idioma lleva a /en", (await np.locator("html").getAttribute("lang")) === "en");
   await nojs.close();
 
   // Con movimiento reducido no hay animaciones ni transiciones de desplazamiento.
@@ -535,17 +736,19 @@ try {
   const cp = await calm.newPage();
   cp.on("pageerror", (e) => pageErrors.push(e.message));
   await cp.goto(BASE, { waitUntil: "networkidle" });
-  await cp.waitForTimeout(400);
+  await hydrated(cp);
   await cp.keyboard.press("ArrowDown");
-  await cp.waitForTimeout(60);
+  // Dos fotogramas y no más: con una transición en marcha el pase iría a medias.
+  await frames(cp);
   const calmState = await cp.evaluate(() => ({
     y: new DOMMatrix(getComputedStyle(document.querySelector(".slider-track")).transform).m42,
     hero: getComputedStyle(document.querySelector(".hero-media")).animationName,
+    flecha: getComputedStyle(document.querySelector(".animate-bounce")).animationName,
     words: [...document.querySelectorAll(".reveal-word")].every((w) => getComputedStyle(w).opacity === "1"),
   }));
   check(
     "movimiento reducido: el slider salta sin transición y nada se anima",
-    calmState.y === -844 && calmState.hero === "none" && calmState.words,
+    calmState.y === -844 && calmState.hero === "none" && calmState.flecha === "none" && calmState.words,
     JSON.stringify(calmState)
   );
   await calm.close();
@@ -555,22 +758,40 @@ try {
   const tp = await tablet.newPage();
   tp.on("pageerror", (e) => pageErrors.push(e.message));
   await tp.goto(BASE, { waitUntil: "networkidle" });
+  await hydrated(tp);
   await tp.locator("header button[aria-expanded]").click();
-  await tp.waitForTimeout(500);
   await tp.locator('[role="dialog"] button', { hasText: "Technical Rider" }).click();
-  await tp.waitForTimeout(1800);
+  await scrollSettled(tp);
   check(
     "tablet: el cajón baja al ancla y se cierra",
-    (await tp.evaluate(() => {
-      const r = document.getElementById("rider").getBoundingClientRect();
-      return r.top < innerHeight * 0.5 && r.bottom > 0;
-    })) && (await tp.locator('[role="dialog"]').count()) === 0
+    await eventually(
+      async () =>
+        (await tp.evaluate(() => {
+          const r = document.getElementById("rider").getBoundingClientRect();
+          return r.top < innerHeight * 0.5 && r.bottom > 0;
+        })) && (await tp.locator('[role="dialog"]').count()) === 0
+    )
   );
   check(
     "tablet: sin scroll horizontal",
     await tp.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   );
   await tablet.close();
+
+  // Cambio de año con el HTML del año anterior aún desplegado: el pie lleva el
+  // año del build y el cliente calcula el suyo. No puede romper la hidratación.
+  const newYear = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "es-ES" });
+  const yp = await newYear.newPage();
+  const yearErrors = [];
+  yp.on("pageerror", (e) => yearErrors.push(e.message));
+  await yp.clock.install({ time: new Date(`${new Date().getFullYear() + 1}-01-02T12:00:00Z`) });
+  for (const path of ["/", "/eventos"]) {
+    await yp.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
+    await hydrated(yp);
+    await frames(yp);
+  }
+  check("cambio de año: la página hidrata sin errores", yearErrors.length === 0, yearErrors.join("; ").slice(0, 200));
+  await newYear.close();
 
   await browser.close();
   check("sin errores de página", pageErrors.length === 0, pageErrors.join("; "));
