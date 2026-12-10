@@ -8,11 +8,12 @@ const emptySubscribe = () => () => {};
 /** En el servidor y al hidratar no hay preferencia: el aviso nunca va en el HTML. */
 const noPreference = () => null;
 
-const enterStyle = { "--reveal-y": "16px", "--reveal-delay": "600ms" } as CSSProperties;
+const enterStyle = { "--reveal-y": "-16px", "--reveal-delay": "600ms" } as CSSProperties;
 
 /**
  * Si el visitante prefiere el otro idioma, se lo ofrece en vez de traducir la
  * página por su cuenta. Cerrarlo cuenta como elegir el idioma que está viendo.
+ * Va arriba, bajo la cabecera: abajo taparía los botones del hero.
  */
 export default function LanguageSuggestion() {
   const { lang, setLang } = useLanguage();
@@ -27,7 +28,7 @@ export default function LanguageSuggestion() {
     <aside
       lang={preferred}
       aria-label={t.langSuggestText}
-      className="enter fixed inset-x-4 bottom-4 z-[9000] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-white/15 bg-neutral-950/95 py-2.5 pl-4 pr-2 text-sm shadow-2xl backdrop-blur-md md:inset-x-auto md:right-6 md:bottom-6"
+      className="enter fixed inset-x-4 top-20 z-[9000] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-white/15 bg-neutral-950/95 py-2.5 pl-4 pr-2 text-sm shadow-2xl backdrop-blur-md md:inset-x-auto md:right-6"
       style={enterStyle}
     >
       <p className="min-w-0 flex-1 text-neutral-300">{t.langSuggestText}</p>

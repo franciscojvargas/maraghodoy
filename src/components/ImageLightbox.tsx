@@ -149,11 +149,14 @@ export function ImageLightbox({
           onClick={(e) => e.stopPropagation()}
         >
           <Image
+            // La `key` remonta el nodo y relanza el fundido en cada cambio.
+            key={image.src}
             src={image.src}
             alt={image.alt}
             width={1200}
             height={1600}
-            className="max-h-[75vh] w-auto object-contain rounded-lg"
+            className="enter max-h-[75vh] w-auto object-contain rounded-lg"
+            style={{ "--reveal-duration": "0.35s", "--reveal-ease": "ease-out" } as React.CSSProperties}
             sizes="100vw"
             priority
           />

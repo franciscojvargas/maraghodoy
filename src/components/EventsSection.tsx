@@ -7,6 +7,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { orderedEvents, posterFull, posterThumb, type EventItem } from "@/content/events";
 import { AppleReveal } from "./AnimatedSection";
 import { ImageLightbox } from "./ImageLightbox";
+import SectionHeading from "./SectionHeading";
 import SectionJump from "./SectionJump";
 
 const TEASER_COUNT = 5;
@@ -87,7 +88,7 @@ function EventRow({
               onOpenPoster?.();
             }}
             aria-label={`${event.venue} · ${event.city}`}
-            className="group block h-full w-full rounded-lg focus:outline-none focus:ring-2 focus:ring-white/50 focus:ring-offset-2 focus:ring-offset-black"
+            className="group block h-full w-full rounded-lg"
           >
             <Image
               src={posterThumb(event.poster)}
@@ -173,7 +174,12 @@ export default function EventsSection({
       {/* Sólo el encabezado: sobre la lista entera el disparo por intersección
           falla en móvil y la capa de composición sale carísima. */}
       <AppleReveal delay={0}>
-        <h2 className="mb-6 text-2xl font-semibold">{t.eventsTitle}</h2>
+        <SectionHeading
+          index="01"
+          kicker={t.eventsKicker}
+          title={t.eventsTitle}
+          as={variant === "full" ? "h1" : "h2"}
+        />
       </AppleReveal>
 
       {list.length === 0 ? (

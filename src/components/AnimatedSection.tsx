@@ -81,10 +81,21 @@ type RevealProps = {
   delay?: number;
 };
 
-function Reveal({ children, className = "", delay = 0, motion }: RevealProps & { motion: Motion }) {
+function Reveal({
+  children,
+  className = "",
+  delay = 0,
+  motion,
+  solid = false,
+}: RevealProps & { motion: Motion; solid?: boolean }) {
   const { ref, inView } = useInView();
   return (
-    <div ref={ref} data-inview={inView} className={`reveal ${className}`} style={motionVars(motion, delay)}>
+    <div
+      ref={ref}
+      data-inview={inView}
+      className={`reveal ${solid ? "reveal-solid " : ""}${className}`}
+      style={motionVars(motion, delay)}
+    >
       {children}
     </div>
   );
@@ -117,6 +128,11 @@ function Stagger({ children, className = "", staggerDelay = 0.08, motion }: Stag
 
 export function FadeIn(props: RevealProps) {
   return <Reveal {...props} motion={{ y: 0, duration: 0.7, ease: SOFT_EASE }} />;
+}
+
+/** Desliza sin fundir: para bloques cuyo contenido ya trae su propio revelado. */
+export function SlideIn(props: RevealProps) {
+  return <Reveal {...props} solid motion={{ y: 56, duration: 0.8 }} />;
 }
 
 export function AppleReveal(props: RevealProps) {

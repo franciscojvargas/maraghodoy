@@ -152,8 +152,6 @@ export default function RootDocument({
   return (
     <html lang={lang} className={`dark ${spaceGrotesk.variable}`}>
       <body className="min-h-screen bg-black text-white antialiased font-sans">
-        <link rel="preconnect" href="https://i.ytimg.com" />
-        <link rel="dns-prefetch" href="https://i.ytimg.com" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(buildJsonLd(lang)) }}

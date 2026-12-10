@@ -1,10 +1,18 @@
+/**
+ * Fondos de la bio. Son fotos de la galería y se sirven desde su misma URL: con
+ * copias aparte (los antiguos press-N.webp) el navegador bajaba dos veces los
+ * mismos bytes en cuanto se abría la galería.
+ */
 export const principalImages = [
-  "/images/press-1.webp",
-  "/images/press-2.webp",
-  "/images/press-3.webp",
-  "/images/press-4.webp",
-  "/images/press-5.webp",
+  "/images/gallery/gallery-11.webp",
+  "/images/gallery/gallery-10.webp",
+  "/images/gallery/gallery-5.webp",
+  "/images/gallery/gallery-15.webp",
+  "/images/gallery/gallery-12.webp",
 ] as const;
+
+/** Carátula local de un vídeo; la genera `npm run videos:posters`. */
+export const videoPoster = (id: string) => `/images/videos/${id}.webp`;
 
 export const siteConfig = {
   name: "Mara Ghodoy",

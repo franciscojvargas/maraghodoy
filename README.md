@@ -16,7 +16,6 @@ EPK (Electronic Press Kit): presentación, eventos, galería, vídeos, SoundClou
 | React              | 19.x       |
 | TypeScript         | 5.x        |
 | Tailwind CSS       | 4.x        |
-| Framer Motion      | 12.x       |
 | Node (recomendado) | 20+        |
 
 ## Estructura
@@ -31,9 +30,10 @@ maraghodoy/
 ├── scripts/
 │   ├── optimize-images.mjs   # Redimensiona/recomprime public/images (salta events/)
 │   ├── optimized-images.json # Hash de lo ya optimizado: no se recomprime dos veces
-│   └── prepare-posters.mjs   # carteles/ -> public/images/events (miniatura + completo)
+│   ├── prepare-posters.mjs   # carteles/ -> public/images/events (miniatura + completo)
+│   └── fetch-video-posters.mjs # Carátulas de los vídeos -> public/images/videos
 ├── public/
-│   └── images/               # Imágenes optimizadas (hero, galería, press, venues, events)
+│   └── images/               # Imágenes optimizadas (hero, galería + thumbs, vídeos, venues, events)
 ├── src/
 │   ├── app/
 │   │   ├── (es)/             # Ruta / — prerenderizada en español (html lang="es")
@@ -45,7 +45,9 @@ maraghodoy/
 │   ├── components/
 │   │   ├── HomeClient.tsx          # Punto de entrada: móvil (slider) o desktop (scroll)
 │   │   ├── DesktopScrollPage.tsx   # Página desktop con secciones apiladas
-│   │   ├── MediaSection.tsx        # Galería + vídeos + SoundCloud + descargas (móvil y desktop)
+│   │   ├── MediaSection.tsx        # Sesiones + vídeos + galería + descargas y copiar bio (móvil y desktop)
+│   │   ├── SectionHeading.tsx      # Cabecera común de sección: número, antetítulo y título
+│   │   ├── HeroActions.tsx         # Botones "Escuchar" y "Booking" del hero
 │   │   ├── RiderSection.tsx        # Technical rider (móvil y desktop)
 │   │   ├── ContactSection.tsx      # Contacto (móvil y desktop)
 │   │   ├── EmbedFacades.tsx        # YouTube/SoundCloud click-to-load (sin iframes hasta pulsar play)
@@ -70,15 +72,19 @@ maraghodoy/
 - **Navegación:** en desktop, anclas `#presentacion`, `#eventos`, `#media`, `#rider`, `#contacto`; `/eventos` y `/en/events` son rutas propias. `useSectionNav` centraliza los tres casos de salto (home móvil, home desktop, ruta propia). En móvil, slider + nav sincronizada vía `SliderContext`, y **la sección activa vive en la URL** (`useSectionHash` la lee al montar y en `popstate`; `useSectionNav` hace `pushState` al cambiarla): así `/#rider` abre el rider en el móvil y el botón Atrás vuelve a la sección anterior en vez de salir del sitio. Los redirects de rutas sin hash viven en `vercel.json` (con `output: "export"`, Next ignora `redirects()`/`headers()` del config).
 - **Eventos:** una sola lista con todo, de la fecha más reciente a la más antigua y **sin separar pasado de futuro** ni marcar nada como "próximo": nada de la página depende del día en que se generó el HTML, así que no hay que redesplegar cuando cae una fecha. La fila entera abre el cartel; la miniatura sigue siendo el botón accesible —lo que enfoca el teclado— y el `onClick` de la fila sólo amplía la diana táctil.
 - **Rider:** hoja de especificaciones (`RiderSection`): panel con borde, grupos numerados y guiones finos en vez de topos. En escritorio va a dos columnas 5/7 —setup y formato suman cinco líneas, los requisitos siete— para que las dos midan lo mismo; por debajo de `md` se apilan.
-- **Galería:** lista en `content/gallery.ts`; 6 imágenes iniciales + "Mostrar más". Lightbox con portal, cerrar/descargar, navegación por teclado, swipe táctil y preload de las imágenes adyacentes.
+- **Hero:** el titular va abajo, a tamaño de cartel, y la foto casi sin velo (el degradado sólo oscurece arriba, para la barra, y abajo, para el texto). Lleva los dos botones que busca quien abre un press kit, **Escuchar** y **Booking** (`HeroActions`): son enlaces con ancla, así que funcionan antes de hidratar, y con JS `goToSection` hace el salto correcto en slider o en scroll. Por eso Media empieza por las sesiones: "Escuchar" deja el reproductor a la vista. La sugerencia de idioma va arriba para no tapar esos botones.
+- **Cabeceras de sección:** `SectionHeading` (número, antetítulo y título grande) en Eventos, Media, Rider y Contacto; dentro de Media los bloques son `h3`. En `/eventos` el título es el `h1` de la página. En escritorio la barra marca la sección a la vista (`useActiveSection` en `Nav`, un `IntersectionObserver` sobre la franja central, sin listener de scroll).
+- **Copiar bio:** tarjeta en las descargas que copia al portapapeles los párrafos de `principalBlocks` en el idioma de la página, que es lo que necesita quien redacta la nota o el cartel.
+- **Sin librería de animación:** no hay framer-motion (eran ~42 KB gzip en cada visita). El slider móvil escribe su `transform` y lo interpola una transición CSS (`.slider-track`); el cajón del menú está siempre en el DOM, `inert` y sin `role="dialog"` mientras está cerrado, y lo abre `data-open` (`.drawer-panel`); el paralaje de la bio es una animación atada al scroll (`animation-timeline: view()`, clase `.parallax`) que corre en el compositor y, donde no hay soporte, deja la foto quieta. Ojo: la sección que la contiene usa `overflow-clip`, no `overflow-hidden` —con `hidden` sería contenedor de scroll y el paralaje no avanzaría—.
+- **Galería:** lista en `content/gallery.ts`; 6 imágenes iniciales + "Mostrar más". La rejilla pinta miniaturas de 640 px (`gallery/thumbs/`, las genera `images:optimize`) y el original de 1600 px sólo lo pide el visor. Los fondos de la bio son fotos de la galería servidas desde su misma URL: no hay copias `press-N.webp` que el navegador bajara dos veces. Lightbox con portal, cerrar/descargar, navegación por teclado, swipe táctil y preload de las imágenes adyacentes.
 - **Scroll lock:** hook único `useLockBodyScroll` con contador de bloqueos (menú, lightbox, slider y secciones móviles comparten la lógica sin pisarse).
-- **Rendimiento:** imágenes preoptimizadas con `scripts/optimize-images.mjs` (máx 1600px, hero 2400px, webp q80; los logos de salas van en webp de 600px). El script es idempotente: anota el hash de cada fichero procesado en `scripts/optimized-images.json` y sólo toca lo nuevo o cambiado, porque recomprimir un webp ya comprimido casi siempre pesa menos —se aceptaría— y degrada la foto en cada pasada. Los embeds de YouTube/SoundCloud son facades (`EmbedFacades.tsx`): ni un byte de terceros hasta pulsar play. Secciones pesadas con `next/dynamic`; `priority` en el hero. Export estático (`output: "export"`) desplegado en Vercel. Caché vía cabeceras en `vercel.json`: `immutable` de un año sólo en `/_next/static`, cuyos nombres llevan hash; `/images` va con un día más `stale-while-revalidate`, porque sus ficheros se reescriben con el mismo nombre y un `immutable` dejaría la foto vieja un año a quien ya hubiera entrado.
+- **Rendimiento:** imágenes preoptimizadas con `scripts/optimize-images.mjs` (máx 1600px, hero 2400px, webp q80; los logos de salas van en webp de 600px). El script es idempotente: anota el hash de cada fichero procesado en `scripts/optimized-images.json` y sólo toca lo nuevo o cambiado, porque recomprimir un webp ya comprimido casi siempre pesa menos —se aceptaría— y degrada la foto en cada pasada. Los embeds de YouTube/SoundCloud son facades (`EmbedFacades.tsx`) y las carátulas de los vídeos se sirven desde el propio dominio (`npm run videos:posters`): ni una petición a terceros hasta pulsar play, y el CSP ya no abre `i.ytimg.com`. Secciones pesadas con `next/dynamic`; `priority` en el hero. Export estático (`output: "export"`) desplegado en Vercel. Caché vía cabeceras en `vercel.json`: `immutable` de un año sólo en `/_next/static`, cuyos nombres llevan hash; `/images` va con un día más `stale-while-revalidate`, porque sus ficheros se reescriben con el mismo nombre y un `immutable` dejaría la foto vieja un año a quien ya hubiera entrado.
 - **Animaciones de entrada:** CSS (`reveal-in` en `globals.css`), no framer. `.enter` para lo que entra al cargar (cabecera, hero) y `AnimatedSection` para lo que entra al llegar al viewport, que sólo decide *cuándo* con el atributo `data-inview`. El HTML prerenderizado no trae nada a opacidad 0: sin JS, o mientras hidrata, la página se ve entera. Al hidratar sólo se ocultan los bloques que siguen por debajo de la pantalla; lo que ya está a la vista no se toca, y lo que se monta después (las secciones del móvil) nace oculto y entra al aparecer.
-- **Accesibilidad:** `prefers-reduced-motion` desactiva las entradas CSS y `MotionConfig reducedMotion="user"` lo que queda en framer; focus trap (`useFocusTrap`) en menú móvil y lightbox; Escape cierra ambos; `aria-current` en la navegación móvil. El anillo de foco es una única regla `:focus-visible` en `globals.css` para todo lo interactivo, y los `aria-label` salen del locale. El slider de la presentación también se maneja con flechas.
+- **Accesibilidad:** `prefers-reduced-motion` desactiva entradas, paralaje, zoom del hero y las transiciones del slider y del cajón (todo es CSS); focus trap (`useFocusTrap`) en menú móvil y lightbox; Escape cierra ambos; `aria-current` en la navegación móvil. El anillo de foco es una única regla `:focus-visible` en `globals.css` para todo lo interactivo, y los `aria-label` salen del locale. El slider de la presentación también se maneja con flechas.
 - **SEO:** `siteConfig.url` es `https://www.maraghodoy.com`, el host que sirve Vercel (sin `www` redirige ahí): canonical, hreflang, sitemap y JSON-LD tienen que ir con él o apuntan a una redirección. Metadata OG + Twitter card (imagen dedicada 1200×630 en `public/images/og.jpg`, regenerable con el script de imágenes) en la home **y en las rutas de eventos** (`buildEventsMetadata`, que antes heredaban el OG de la portada); JSON-LD (`schema.org/Person` en la home, `MusicEvent` + `BreadcrumbList` en eventos); `hreflang`/canonical por ruta, también en las entradas de eventos del sitemap; `robots.txt` y `sitemap.xml` generados en build; 404 con branding (`src/app/not-found.tsx`).
 - **Analítica:** `@vercel/speed-insights` (Core Web Vitals) y `@vercel/analytics` (visitas). En producción los dos sirven su script desde el propio dominio (`/_vercel/insights/script.js`, `/_vercel/speed-insights/script.js`) y mandan las señales a la misma ruta, así que entran en el `script-src 'self'` / `connect-src 'self'` del CSP sin tener que abrir un host de terceros. El `va.vercel-scripts.com` que aparece en el bundle es la variante de depuración y sólo se usa fuera de producción.
 - **CI:** GitHub Actions (`.github/workflows/ci.yml`): `lint` + `typecheck` + `build` en cada push/PR.
-- **E2E:** `npm run test:e2e` (tras `npm run build`) lanza `e2e/smoke.mjs`: 59 checks contra el export servido con Chrome headless (prerender por idioma, canonical en `www`, nada oculto hasta hidratar, tipografía aplicada, entradas que terminan visibles, facades, lightbox, orden del listado de eventos y nombre de la fiesta en el JSON-LD, fila clicable, conmutador de idioma en rutas propias, `/` en español con navegador en inglés y sugerencia de `/en`, email entero y cabecera con fondo en `/eventos` en móvil, enlaces profundos, botón Atrás y scroll que no pasa de una sección a otra en móvil). Requiere Chrome local (`CHROME_PATH` para otra ruta).
+- **E2E:** `npm run test:e2e` (tras `npm run build`) lanza `e2e/smoke.mjs`: 94 checks contra el export servido con Chrome headless (prerender por idioma, canonical en `www`, nada oculto hasta hidratar, tipografía aplicada, entradas que terminan visibles, facades, lightbox, orden del listado de eventos y nombre de la fiesta en el JSON-LD, fila clicable, conmutador de idioma en rutas propias, `/` en español con navegador en inglés y sugerencia de `/en`, email entero y cabecera con fondo en `/eventos` en móvil, enlaces profundos, botón Atrás y scroll que no pasa de una sección a otra en móvil; además: cero peticiones a terceros y cero 404, miniaturas en la rejilla y original en el visor, scroll-spy, botones del hero, copiar bio, paralaje, pases exactos del slider al deslizar y al cambiar el alto, cajón inerte y foco, página legible sin JS, movimiento reducido y franja de tablet). Requiere Chrome local (`CHROME_PATH` para otra ruta).
 
 ## Comandos
 
@@ -92,6 +98,7 @@ maraghodoy/
 | `npm run typecheck`       | Comprobar tipos con `tsc --noEmit` |
 | `npm run images:optimize` | Optimizar las imágenes de `public/images` (ejecutar al añadir fotos nuevas) |
 | `npm run posters:prepare` | Generar los derivados de `carteles/` en `public/images/events` |
+| `npm run videos:posters`  | Bajar las carátulas de los vídeos a `public/images/videos` (ejecutar al añadir un vídeo) |
 | `npm run test:e2e`        | Smoke test e2e contra `out/` con Chrome headless (requiere build previo) |
 
 ## Desarrollo local
@@ -110,8 +117,8 @@ npx serve out
 
 ## Añadir contenido
 
-- **Fotos de galería:** copiar el `.webp` a `public/images/gallery/`, ejecutar `npm run images:optimize` y añadir el nombre a `MIXED_ORDER` en `src/content/gallery.ts`.
-- **Vídeos:** añadir `{ id, titleKey }` a `videos` en `src/content/site.ts` (con la clave de título en ambos locales).
+- **Fotos de galería:** copiar el `.webp` a `public/images/gallery/`, ejecutar `npm run images:optimize` (optimiza y genera la miniatura en `gallery/thumbs/`) y añadir el nombre a `MIXED_ORDER` en `src/content/gallery.ts`.
+- **Vídeos:** añadir `{ id, titleKey }` a `videos` en `src/content/site.ts` (con la clave de título en ambos locales) y ejecutar `npm run videos:posters`.
 - **Sesiones SoundCloud:** añadir `{ url, title }` a `soundcloudSessions` en `src/content/site.ts`.
 - **Textos:** editar `src/content/locales/es.ts` y `en.ts` (deben mantener las mismas claves).
 - **Eventos:** añadir un bloque a `events` en `src/content/events.ts`. El orden del array da igual: la lista se agrupa y ordena sola. `party` es el nombre de la fiesta o ciclo tal como sale en el cartel ("Helion", "CRVX"): se pinta en la ficha y da nombre al `MusicEvent` del JSON-LD ("Helion · Cosmos Club"); `note` queda para el resto del contexto (b2b, duración…). El campo `url` es opcional y, si está, pinta un botón de entradas en la ficha y va al JSON-LD. El `lineup` es el resto del cartel sin Mara; se pinta en la ficha y va como `performer` en el JSON-LD, que es lo que asocia a cada artista con ella en Google.

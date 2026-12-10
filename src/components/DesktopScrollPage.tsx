@@ -5,6 +5,7 @@ import Image from "next/image";
 import type { CSSProperties } from "react";
 import { usePresentationContent } from "@/hooks/usePresentationContent";
 import PrincipalContent from "@/components/PrincipalContent";
+import HeroActions from "@/components/HeroActions";
 
 const EventsSection = dynamic(() => import("@/components/EventsSection"), { ssr: true });
 const MediaSection = dynamic(() => import("@/components/MediaSection"), { ssr: true });
@@ -29,28 +30,46 @@ export default function DesktopScrollPage() {
 
   return (
     <main>
-      <section id="presentacion" className="min-h-screen flex flex-col items-center justify-center text-center px-6 relative overflow-hidden pt-20">
+      <section
+        id="presentacion"
+        className="relative flex min-h-screen flex-col justify-end overflow-hidden px-6 pb-12 pt-24 lg:pb-16"
+      >
         <div className="absolute inset-0 z-0">
           <Image
             src="/images/hero.webp"
             alt="Mara Ghodoy"
             fill
-            className="object-cover opacity-50"
+            className="hero-media object-cover object-[50%_46%]"
             priority
             sizes="100vw"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/50 to-black" />
+          {/* Oscuro arriba para la barra y abajo para el titular; el centro,
+              donde está la cara, queda casi limpio. */}
+          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.6)_0%,rgba(0,0,0,0.1)_26%,rgba(0,0,0,0.15)_48%,rgba(0,0,0,0.82)_80%,#000_100%)]" />
         </div>
-        <div className="relative z-10 max-w-3xl">
-          <h1 className="enter text-5xl md:text-7xl font-bold tracking-tight" style={heroEnter(0, 32, 0.9)}>
-            {hero.title}
-          </h1>
-          <p className="enter mt-6 text-xl text-neutral-300" style={heroEnter(1, 24, 0.8)}>
-            {hero.subtitle}
-          </p>
-          <p className="enter mt-2 text-sm text-neutral-400 uppercase tracking-widest" style={heroEnter(2, 16, 0.7)}>
+        <div className="relative z-10 mx-auto w-full max-w-6xl">
+          <p
+            className="enter text-xs font-medium uppercase tracking-[0.28em] text-neutral-300"
+            style={heroEnter(0, 16, 0.7)}
+          >
             {hero.tagline}
           </p>
+          <h1
+            className="enter mt-3 text-[clamp(4rem,11vw,10.5rem)] font-bold leading-[0.88] tracking-[-0.045em]"
+            style={heroEnter(1, 32, 0.9)}
+          >
+            {hero.title}
+          </h1>
+          <div
+            className="enter mt-8 flex flex-wrap items-end justify-between gap-x-10 gap-y-6 border-t border-white/20 pt-6"
+            style={heroEnter(2, 24, 0.8)}
+          >
+            <div>
+              <p className="text-xl font-medium text-white">{hero.subtitle}</p>
+              <p className="mt-1 text-sm text-neutral-300">{hero.facts}</p>
+            </div>
+            <HeroActions />
+          </div>
         </div>
       </section>
 

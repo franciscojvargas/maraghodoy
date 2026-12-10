@@ -2,7 +2,6 @@
 
 import { useRef, useEffect, useLayoutEffect } from "react";
 import React from "react";
-import { motion, useMotionValue, useTransform, animate } from "framer-motion";
 import { useSlider } from "@/context/SliderContext";
 import { useLockBodyScroll } from "@/hooks/useLockBodyScroll";
 import { useIsMobile } from "@/hooks/useMediaQuery";
@@ -38,29 +37,23 @@ function SliderInner({ children }: { children: React.ReactNode }) {
   }, [isMobile]);
 
   const slideHeight = useViewportHeight();
-  const y = useMotionValue(0);
-  const translateY = useTransform(y, (v) => `${v}px`);
+  const trackRef = useRef<HTMLDivElement>(null);
   const lastHeight = useRef(0);
 
-  useEffect(() => {
-    if (!slideHeight) return;
-    const target = -currentIndex * slideHeight;
+  // El desplazamiento se escribe a mano en el nodo y lo interpola una
+  // transición CSS (`.slider-track`): sin JS por fotograma.
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track || !slideHeight) return;
 
-    // Si lo que ha cambiado es el alto (un giro de pantalla), se recoloca en
-    // seco: deslizar ahí se vería como un salto.
-    if (lastHeight.current !== slideHeight) {
-      lastHeight.current = slideHeight;
-      y.set(target);
-      return;
-    }
+    // Si lo que ha cambiado es el alto (un giro de pantalla, o el primer
+    // montaje), se recoloca en seco: deslizar ahí se vería como un salto.
+    const instant = lastHeight.current !== slideHeight;
+    lastHeight.current = slideHeight;
 
-    const controls = animate(y, target, {
-      type: "tween",
-      duration: 0.4,
-      ease: [0.25, 0.1, 0.25, 1],
-    });
-    return controls.stop;
-  }, [currentIndex, slideHeight, y]);
+    track.dataset.instant = instant ? "true" : "false";
+    track.style.transform = `translate3d(0, ${-currentIndex * slideHeight}px, 0)`;
+  }, [currentIndex, slideHeight]);
 
   const currentIndexRef = useRef(currentIndex);
   useEffect(() => {
@@ -137,12 +130,9 @@ function SliderInner({ children }: { children: React.ReactNode }) {
       onTouchStartCapture={handleTouchStart}
       onTouchEndCapture={handleTouchEnd}
     >
-      <motion.div
-        className="flex flex-col"
-        style={{ translateY, height: "100%" }}
-      >
+      <div ref={trackRef} className="slider-track flex h-full flex-col">
         {children}
-      </motion.div>
+      </div>
     </div>
   );
 }

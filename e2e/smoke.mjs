@@ -73,10 +73,25 @@ try {
   check("favicon 512", (await fetch(`${BASE}/icon.png`)).ok);
   check("apple-touch-icon", (await fetch(`${BASE}/apple-icon.png`)).ok);
 
+  // Cero terceros al cargar: ni carátulas de YouTube ni preconnect.
+  check("sin referencias a i.ytimg.com en el HTML", !rawEs.includes("ytimg.com") && !rawEn.includes("ytimg.com"));
+  const videoIds = [...new Set([...rawEs.matchAll(/\/images\/videos\/([\w-]{11})\.webp/g)].map((m) => m[1]))];
+  const postersOk = await Promise.all(videoIds.map(async (id) => (await fetch(`${BASE}/images/videos/${id}.webp`)).ok));
+  check("carátulas de vídeo locales", videoIds.length > 0 && postersOk.every(Boolean), `${videoIds.length} vídeos`);
+  // Todas las imágenes que cita el HTML tienen que existir (las fotos de la bio
+  // salen de la galería; las miniaturas las genera images:optimize).
+  const localImgs = [...new Set([...rawEs.matchAll(/(?:src|href)="(\/images\/[^"]+)"/g)].map((m) => m[1]))];
+  const missing = [];
+  for (const src of localImgs) if (!(await fetch(`${BASE}${src}`)).ok) missing.push(src);
+  check("ninguna imagen rota en /", localImgs.length > 5 && missing.length === 0, missing.join(", ") || `${localImgs.length} imágenes`);
+  check("hero: llamadas a la acción en el HTML", rawEs.includes('href="#media"') && rawEs.includes('href="#contacto"'));
+  check("un h1 por árbol en /", (rawEs.match(/<h1/g) ?? []).length === 2);
+
   const rawEventos = await (await fetch(`${BASE}/eventos`)).text();
   const rawEventsEn = await (await fetch(`${BASE}/en/events`)).text();
   check("/eventos prerender español", rawEventos.includes(">Eventos<") && rawEventos.includes('<html lang="es"'));
   check("/en/events prerender inglés", rawEventsEn.includes(">Events<") && rawEventsEn.includes('<html lang="en"'));
+  check("/eventos: el título es el h1", /<h1[^>]*>Eventos<\/h1>/.test(rawEventos) && /<h1[^>]*>Events<\/h1>/.test(rawEventsEn));
   check("/eventos hreflang cruzado", rawEventos.includes('href="https://www.maraghodoy.com/en/events"'));
   const rawSitemap = await (await fetch(`${BASE}/sitemap.xml`)).text();
   check("sitemap incluye eventos", rawSitemap.includes("/eventos") && rawSitemap.includes("/en/events"));
@@ -119,7 +134,16 @@ try {
   dp.on("pageerror", (e) => pageErrors.push(e.message));
   await dp.goto(BASE, { waitUntil: "networkidle" });
 
+  const thirdParty = [];
+  dp.on("request", (r) => {
+    if (!r.url().startsWith(BASE) && !r.url().startsWith("data:")) thirdParty.push(r.url());
+  });
+  const notFound = [];
+  dp.on("response", (r) => {
+    if (r.status() >= 400 && !r.url().includes("/_vercel/")) notFound.push(r.url());
+  });
   check("sin iframes de terceros al cargar", (await dp.locator("iframe").count()) === 0);
+  check("menú cerrado: no cuenta como diálogo", (await dp.locator('[role="dialog"]').count()) === 0);
   const bodyFont = await dp.evaluate(() => getComputedStyle(document.body).fontFamily);
   check("tipografía Space Grotesk aplicada", bodyFont.includes("Space Grotesk"), bodyFont);
 
@@ -144,8 +168,82 @@ try {
     entradas.total > 0 && entradas.visibles === entradas.total,
     `${entradas.visibles}/${entradas.total}`
   );
+  check("sin peticiones a terceros en toda la página", thirdParty.length === 0, thirdParty.slice(0, 3).join(", "));
+  check("sin 404 en toda la página", notFound.length === 0, notFound.slice(0, 3).join(", "));
+  check(
+    "galería: la rejilla pinta miniaturas, no originales",
+    (await dp.locator('#media button img[src*="/gallery/thumbs/"]').count()) === 6 &&
+      (await dp.locator('#media button img[src*="/gallery/gallery-"]').count()) === 0
+  );
+  const rotas = await dp.evaluate(() =>
+    [...document.images].filter((i) => i.offsetParent !== null && i.complete && i.naturalWidth === 0).map((i) => i.src)
+  );
+  check("ninguna imagen visible sin cargar", rotas.length === 0, rotas.join(", "));
+
+  // El paralaje de la bio va atado al scroll: la foto tiene que moverse con él.
+  // (Si un antepasado pasa a ser contenedor de scroll, se queda clavada.)
+  const paralaje = await dp.evaluate(async () => {
+    if (!CSS.supports("animation-timeline: view()")) return null;
+    const el = document.querySelector("#principal .parallax");
+    const top = el.getBoundingClientRect().top + scrollY;
+    const at = async (y) => {
+      window.scrollTo({ top: y, behavior: "instant" });
+      await new Promise((r) => setTimeout(r, 200));
+      return getComputedStyle(el).transform;
+    };
+    return [await at(top - 500), await at(top + 300)];
+  });
+  check("bio: el paralaje responde al scroll", paralaje === null || paralaje[0] !== paralaje[1], String(paralaje));
+
+  // La barra marca la sección que está a la vista.
+  const activo = () => dp.evaluate(() => document.querySelector("header [aria-current]")?.textContent ?? "");
+  await dp.locator("#rider").scrollIntoViewIfNeeded();
+  await dp.evaluate(() => window.scrollBy(0, 200));
+  await dp.waitForTimeout(700);
+  check("nav: marca Technical Rider al pasar por él", (await activo()) === "Technical Rider", await activo());
   await dp.evaluate(() => window.scrollTo(0, 0));
+  await dp.waitForTimeout(900);
+  check("nav: arriba marca Presentación", (await activo()) === "Presentación", await activo());
+
+  // Los botones del hero bajan a su sección.
+  await dp.locator('#presentacion a[href="#contacto"]').click();
+  await dp.waitForTimeout(1800);
+  check(
+    "hero: Booking baja a Contacto",
+    await dp.evaluate(() => {
+      const r = document.getElementById("contacto").getBoundingClientRect();
+      return r.top < innerHeight * 0.6 && r.bottom > 0;
+    })
+  );
+  await dp.evaluate(() => window.scrollTo(0, 0));
+  await dp.waitForTimeout(900);
+  await dp.locator('#presentacion a[href="#media"]').click();
+  await dp.waitForTimeout(1800);
+  check(
+    "hero: Escuchar deja el reproductor a la vista",
+    await dp.locator('#media button[aria-label^="Play: Electrolunch"]').isVisible() &&
+      (await dp.evaluate(() => {
+        const r = document.querySelector('#media button[aria-label^="Play: Electrolunch"]').getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight;
+      }))
+  );
+
+  // Copiar la bio deja en el portapapeles el texto de prensa entero.
+  await desktop.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const bioBtn = dp.locator("#media button", { hasText: "Biografía" });
+  await bioBtn.scrollIntoViewIfNeeded();
+  await bioBtn.click();
   await dp.waitForTimeout(300);
+  const clip = await dp.evaluate(() => navigator.clipboard.readText());
+  check(
+    "copiar bio: el portapapeles lleva los cinco párrafos",
+    clip.includes("hardgroove y el hypnotic") && clip.includes("Grace Dahl") && clip.split("\n\n").length === 5,
+    `${clip.length} caracteres`
+  );
+  check("copiar bio: confirma en pantalla", (await bioBtn.innerText()).includes("copiada"));
+
+  await dp.evaluate(() => window.scrollTo(0, 0));
+  await dp.waitForTimeout(600);
 
   await dp.locator("button", { hasText: "EN" }).first().click();
   await dp.waitForTimeout(400);
@@ -195,8 +293,15 @@ try {
   await thumb.click();
   await dp.waitForTimeout(400);
   check("lightbox abre", await dp.locator('[role="dialog"][aria-modal="true"]').first().isVisible());
+  const lbSrc = () => dp.locator('[role="dialog"] img').first().getAttribute("src");
+  const lb1 = await lbSrc();
+  check("lightbox: abre el original, no la miniatura", !!lb1 && !lb1.includes("/thumbs/"), lb1 ?? "");
   await dp.keyboard.press("ArrowRight");
-  await dp.waitForTimeout(200);
+  await dp.waitForTimeout(600);
+  check("lightbox: la flecha cambia de foto y queda visible",
+    (await lbSrc()) !== lb1 &&
+      (await dp.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[role="dialog"] img')).opacity))) > 0.99
+  );
   await dp.keyboard.press("Escape");
   await dp.waitForTimeout(300);
   check("lightbox cierra con Escape", (await dp.locator('[role="dialog"]').count()) === 0);
@@ -278,11 +383,62 @@ try {
   await mp.waitForTimeout(500);
   check("móvil: slider visible", await mp.locator("h1").first().isVisible());
 
-  await mp.locator("button[aria-expanded]").click();
+  // El slider se mueve con una transición CSS: tras deslizar, el pase 2 ocupa la pantalla.
+  const trackY = () =>
+    mp.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector(".slider-track")).transform).m42);
+  await mp.keyboard.press("ArrowDown");
+  await mp.waitForTimeout(700);
+  check("móvil: flecha abajo avanza un pase exacto", (await trackY()) === -844, `${await trackY()}px`);
+  await mp.evaluate(() => {
+    const el = document.querySelector(".slider-track").parentElement;
+    const touch = (y) => [new Touch({ identifier: 1, target: el, clientX: 200, clientY: y })];
+    el.dispatchEvent(new TouchEvent("touchstart", { touches: touch(600), changedTouches: touch(600), bubbles: true }));
+    el.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: touch(300), bubbles: true }));
+  });
+  await mp.waitForTimeout(700);
+  check("móvil: deslizar avanza otro pase", (await trackY()) === -1688, `${await trackY()}px`);
+  // Un giro recoloca en seco y sin borde negro: el pase sigue llenando la pantalla.
+  await mp.setViewportSize({ width: 390, height: 700 });
+  await mp.waitForTimeout(500);
+  check("móvil: al cambiar el alto el pase sigue encajado", (await trackY()) === -1400, `${await trackY()}px`);
+  await mp.setViewportSize({ width: 390, height: 844 });
+  await mp.waitForTimeout(500);
+  await mp.keyboard.press("Home");
+  await mp.waitForTimeout(700);
+  check("móvil: Home vuelve al hero", (await trackY()) === 0, `${await trackY()}px`);
+
+  // Botones del hero en móvil: conmutan de sección y dejan el hash.
+  await mp.locator('a[href="#contacto"]:visible').first().click();
+  await mp.waitForTimeout(800);
+  check(
+    "móvil: Booking del hero abre Contacto",
+    (await mp.evaluate(() => location.hash)) === "#contacto" &&
+      (await mp.locator('a[href^="mailto:"]').first().isVisible())
+  );
+  await mp.goBack();
+  await mp.waitForTimeout(800);
+  check("móvil: Atrás desde Contacto vuelve al hero", await mp.locator("h1").first().isVisible());
+
+  // Cajón: cerrado es inerte; abierto atrapa el foco; Escape lo cierra y lo devuelve.
+  const drawer = mp.locator(".drawer-panel");
+  check("móvil: cajón cerrado inerte y oculto",
+    (await drawer.evaluate((el) => el.inert && getComputedStyle(el).visibility === "hidden")));
+  await mp.locator("header button[aria-expanded]").click();
+  await mp.waitForTimeout(500);
+  check("móvil: cajón abierto dentro de pantalla",
+    await drawer.evaluate((el) => !el.inert && Math.round(el.getBoundingClientRect().right) === innerWidth));
+  check("móvil: el foco entra en el cajón", await mp.evaluate(() => !!document.activeElement?.closest(".drawer-panel")));
+  await mp.keyboard.press("Escape");
+  await mp.waitForTimeout(500);
+  check("móvil: Escape cierra el cajón y devuelve el foco",
+    (await drawer.evaluate((el) => el.inert && getComputedStyle(el).visibility === "hidden")) &&
+      (await mp.evaluate(() => !!document.activeElement?.closest("header"))));
+
+  await mp.locator("header button[aria-expanded]").click();
   await mp.waitForTimeout(500);
   await mp.locator('[role="dialog"] button', { hasText: "Media" }).click();
   await mp.waitForTimeout(800);
-  check("móvil: sección Media abre", await mp.locator("h2", { hasText: /Imágenes|Images/ }).first().isVisible());
+  check("móvil: sección Media abre", await mp.locator("h3", { hasText: /Imágenes|Images/ }).first().isVisible());
   // Se baja hasta el final, donde está "Ver más": la siguiente sección tiene que
   // abrirse arriba y no heredar este scroll.
   await mp.evaluate(() => {
@@ -291,7 +447,7 @@ try {
   });
   await mp.waitForTimeout(300);
 
-  await mp.locator("button[aria-expanded]").click();
+  await mp.locator("header button[aria-expanded]").click();
   await mp.waitForTimeout(500);
   await mp.locator('[role="dialog"] button', { hasText: /Eventos|Events/ }).click();
   await mp.waitForTimeout(800);
@@ -309,7 +465,7 @@ try {
   await mp.waitForTimeout(800);
   check(
     "móvil: Atrás vuelve a la sección anterior",
-    await mp.locator("h2", { hasText: /Imágenes|Images/ }).first().isVisible()
+    await mp.locator("h3", { hasText: /Imágenes|Images/ }).first().isVisible()
   );
 
   await mp.goto(`${BASE}/#rider`, { waitUntil: "networkidle" });
@@ -347,6 +503,74 @@ try {
     headerBg
   );
   await mobile.close();
+
+  // Sin JavaScript la página se lee entera: nada depende de hidratar para verse.
+  const nojs = await browser.newContext({ viewport: { width: 1440, height: 900 }, javaScriptEnabled: false });
+  const np = await nojs.newPage();
+  await np.goto(BASE, { waitUntil: "load" });
+  check(
+    "sin JS: hero, bio, rider y contacto visibles",
+    (await np.locator("#presentacion h1").isVisible()) &&
+      (await np.locator("#principal").innerText()).includes("Grace Dahl") &&
+      (await np.locator("#rider li").count()) === 12 &&
+      (await np.locator('#contacto a[href^="mailto:"]').isVisible())
+  );
+  // Las entradas `.enter` del hero son CSS y arrancan a opacidad 0: se espera a que acaben.
+  await np.waitForTimeout(2500);
+  const ocultosSinJs = await np.evaluate(() =>
+    [...document.querySelectorAll("main *")]
+      .filter((el) => el.offsetParent !== null && parseFloat(getComputedStyle(el).opacity) === 0)
+      .map((el) => `${el.tagName}.${String(el.className).slice(0, 40)}`)
+  );
+  check("sin JS: ningún elemento a opacidad 0", ocultosSinJs.length === 0, ocultosSinJs.join(" | "));
+  await nojs.close();
+
+  // Con movimiento reducido no hay animaciones ni transiciones de desplazamiento.
+  const calm = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  const cp = await calm.newPage();
+  cp.on("pageerror", (e) => pageErrors.push(e.message));
+  await cp.goto(BASE, { waitUntil: "networkidle" });
+  await cp.waitForTimeout(400);
+  await cp.keyboard.press("ArrowDown");
+  await cp.waitForTimeout(60);
+  const calmState = await cp.evaluate(() => ({
+    y: new DOMMatrix(getComputedStyle(document.querySelector(".slider-track")).transform).m42,
+    hero: getComputedStyle(document.querySelector(".hero-media")).animationName,
+    words: [...document.querySelectorAll(".reveal-word")].every((w) => getComputedStyle(w).opacity === "1"),
+  }));
+  check(
+    "movimiento reducido: el slider salta sin transición y nada se anima",
+    calmState.y === -844 && calmState.hero === "none" && calmState.words,
+    JSON.stringify(calmState)
+  );
+  await calm.close();
+
+  // Franja 768–850: layout de escritorio con menú de hamburguesa.
+  const tablet = await browser.newContext({ viewport: { width: 800, height: 1000 }, locale: "es-ES" });
+  const tp = await tablet.newPage();
+  tp.on("pageerror", (e) => pageErrors.push(e.message));
+  await tp.goto(BASE, { waitUntil: "networkidle" });
+  await tp.locator("header button[aria-expanded]").click();
+  await tp.waitForTimeout(500);
+  await tp.locator('[role="dialog"] button', { hasText: "Technical Rider" }).click();
+  await tp.waitForTimeout(1800);
+  check(
+    "tablet: el cajón baja al ancla y se cierra",
+    (await tp.evaluate(() => {
+      const r = document.getElementById("rider").getBoundingClientRect();
+      return r.top < innerHeight * 0.5 && r.bottom > 0;
+    })) && (await tp.locator('[role="dialog"]').count()) === 0
+  );
+  check(
+    "tablet: sin scroll horizontal",
+    await tp.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+  );
+  await tablet.close();
 
   await browser.close();
   check("sin errores de página", pageErrors.length === 0, pageErrors.join("; "));
