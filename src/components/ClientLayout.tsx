@@ -2,19 +2,22 @@
 
 import { usePathname } from "next/navigation";
 import { LanguageProvider } from "@/context/LanguageContext";
-import { SliderProvider } from "@/context/SliderContext";
+import { SliderProvider, useSlider } from "@/context/SliderContext";
 import Nav from "./Nav";
 import LanguageSuggestion from "./LanguageSuggestion";
 
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { menuOpen } = useSlider();
   const isHome = pathname === "/" || pathname === "/en";
 
+  // Con el cajón abierto el fondo queda `inert`: ni el foco ni el lector de
+  // pantalla salen de la cabecera —que tiene el botón de cierre— y el cajón.
   if (!isHome) {
     return (
       <>
         <Nav />
-        {children}
+        <div inert={menuOpen}>{children}</div>
       </>
     );
   }
@@ -22,7 +25,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="max-md:h-[var(--slide-h)] max-md:overflow-hidden max-md:flex max-md:flex-col md:contents">
       <Nav />
-      <div className="max-md:flex-1 max-md:min-h-0 max-md:max-h-[var(--slide-h)] max-md:overflow-hidden">
+      <div
+        inert={menuOpen}
+        className="max-md:flex-1 max-md:min-h-0 max-md:max-h-[var(--slide-h)] max-md:overflow-hidden"
+      >
         {children}
       </div>
     </div>

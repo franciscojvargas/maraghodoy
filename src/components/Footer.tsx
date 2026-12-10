@@ -20,7 +20,10 @@ export default function Footer() {
     <footer className="py-12 px-6 border-t border-neutral-800">
       <FadeIn>
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-          <p className="text-sm text-neutral-400">
+          {/* El HTML lleva el año del build y el cliente calcula el suyo: a
+              partir del 1 de enero no coinciden hasta el siguiente despliegue.
+              Con esto React deja el del HTML en vez de dar error de hidratación. */}
+          <p className="text-sm text-neutral-400" suppressHydrationWarning>
             © {new Date().getFullYear()} {siteConfig.name}
           </p>
           <nav className="flex items-center gap-6" aria-label={t.navSocials}>

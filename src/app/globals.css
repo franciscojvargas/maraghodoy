@@ -24,11 +24,17 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Foco visible en todo lo interactivo. `:focus-visible` no lo pinta al clicar con ratón. */
-:where(a, button, [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid #fafafa;
-  outline-offset: 2px;
-  border-radius: 4px;
+/*
+ * Foco visible en todo lo interactivo. `:focus-visible` no lo pinta al clicar
+ * con ratón. Va en la capa base: fuera de capas gana a cualquier utilidad, y el
+ * `border-radius` dejaba cuadrado cada botón `rounded-full` al enfocarlo.
+ */
+@layer base {
+  :where(a, button, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid #fafafa;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 body {

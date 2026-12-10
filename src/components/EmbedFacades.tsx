@@ -4,7 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { IconSoundCloud } from "./SocialIcons";
 import { videoPoster } from "@/content/site";
-
+import { useLanguage } from "@/context/LanguageContext";
 
 function PlayIcon({ className }: { className?: string }) {
   return (
@@ -15,6 +15,7 @@ function PlayIcon({ className }: { className?: string }) {
 }
 
 export function YouTubeFacade({ id, title }: { id: string; title: string }) {
+  const { t } = useLanguage();
   const [loaded, setLoaded] = useState(false);
 
   if (loaded) {
@@ -35,7 +36,7 @@ export function YouTubeFacade({ id, title }: { id: string; title: string }) {
       type="button"
       onClick={() => setLoaded(true)}
       className="group/facade relative block w-full h-full text-left"
-      aria-label={`Play: ${title}`}
+      aria-label={`${t.playLabel}: ${title}`}
     >
       <Image
         src={videoPoster(id)}
@@ -63,6 +64,7 @@ const WAVE = Array.from({ length: 72 }, (_, i) =>
 );
 
 export function SoundCloudFacade({ url, title }: { url: string; title: string }) {
+  const { t } = useLanguage();
   const [loaded, setLoaded] = useState(false);
 
   if (loaded) {
@@ -84,7 +86,7 @@ export function SoundCloudFacade({ url, title }: { url: string; title: string })
       type="button"
       onClick={() => setLoaded(true)}
       className="group/facade relative flex h-[166px] w-full items-center gap-5 overflow-hidden px-6 text-left bg-gradient-to-br from-neutral-900 to-neutral-950 hover:from-neutral-800/90 hover:to-neutral-900 transition"
-      aria-label={`Play: ${title}`}
+      aria-label={`${t.playLabel}: ${title}`}
     >
       <span
         aria-hidden

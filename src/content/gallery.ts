@@ -25,11 +25,13 @@ const MIXED_ORDER = [
   "gallery-20.webp",
 ] as const;
 
-/** `thumb` (640 px) es lo que pinta la rejilla; `src` (1600 px) sólo lo pide el visor. */
-export const galleryImages = MIXED_ORDER.map((file, i) => ({
+/**
+ * `thumb` (640 px) es lo que pinta la rejilla; `src` (1600 px) sólo lo pide el
+ * visor. El `alt` lo pone MediaSection, que es quien sabe el idioma.
+ */
+export const galleryImages = MIXED_ORDER.map((file) => ({
   src: `${GALLERY_BASE}/${file}`,
   thumb: `${GALLERY_BASE}/thumbs/${file}`,
-  alt: `Mara Ghodoy — press photo ${i + 1}`,
-})) as readonly { src: string; thumb: string; alt: string }[];
+})) as readonly { src: string; thumb: string }[];
 
 export const INITIAL_GALLERY_COUNT = 6;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { siteConfig } from "@/content/site";
 import { useLanguage } from "@/context/LanguageContext";
 import { galleryImages, INITIAL_GALLERY_COUNT } from "@/content/gallery";
@@ -8,7 +8,6 @@ import Image from "next/image";
 import { AppleReveal, AppleStagger } from "./AnimatedSection";
 import { IconSoundCloud, IconYouTube } from "./SocialIcons";
 import { ImageLightbox } from "./ImageLightbox";
-import { PdfIcon, DownloadArrowIcon } from "./DownloadIcons";
 import { YouTubeFacade, SoundCloudFacade } from "./EmbedFacades";
 import SectionHeading from "./SectionHeading";
 import SectionJump from "./SectionJump";
@@ -103,9 +102,18 @@ export default function MediaSection() {
   const { t } = useLanguage();
   const [galleryExpanded, setGalleryExpanded] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const initialImages = galleryImages.slice(0, INITIAL_GALLERY_COUNT);
-  const moreImages = galleryImages.slice(INITIAL_GALLERY_COUNT);
-  const hasMore = galleryImages.length > INITIAL_GALLERY_COUNT;
+  // El `alt` sale del locale: la lista de fotos sólo sabe de ficheros.
+  const images = useMemo(
+    () =>
+      galleryImages.map((image, i) => ({
+        ...image,
+        alt: `${siteConfig.name} — ${t.galleryAlt} ${i + 1}`,
+      })),
+    [t]
+  );
+  const initialImages = images.slice(0, INITIAL_GALLERY_COUNT);
+  const moreImages = images.slice(INITIAL_GALLERY_COUNT);
+  const hasMore = images.length > INITIAL_GALLERY_COUNT;
 
   return (
     <section className="px-4 sm:px-6 py-8 md:py-16 max-w-5xl mx-auto">
@@ -189,7 +197,7 @@ export default function MediaSection() {
           )}
           {lightboxIndex !== null && (
             <ImageLightbox
-              images={galleryImages}
+              images={images}
               currentIndex={lightboxIndex}
               onClose={() => setLightboxIndex(null)}
               onSelectIndex={setLightboxIndex}
@@ -212,36 +220,8 @@ export default function MediaSection() {
 
       <div className="mt-12 md:mt-16">
         <AppleReveal delay={0.05}>
-          <h3 className={subheadingClass}>{t.downloadSectionTitle}</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <a
-              href={siteConfig.downloads.pressKitPdf}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cardClass}
-            >
-              <span className={`${cardIconClass} text-white`}>
-                <PdfIcon className="w-8 h-8" />
-              </span>
-              <span className="min-w-0">
-                <span className={cardLabelClass}>{t.downloadPressKitPdf}</span>
-                <span className="block text-white font-medium">{t.downloadPressKitSubtitle}</span>
-              </span>
-            </a>
-            <a
-              href={siteConfig.downloads.mediaFolder}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cardClass}
-            >
-              <span className={`${cardIconClass} text-white`}>
-                <DownloadArrowIcon className="w-8 h-8" />
-              </span>
-              <span className="min-w-0">
-                <span className={cardLabelClass}>Google Drive</span>
-                <span className="block text-white font-medium">{t.downloadMediaFolderSubtitle}</span>
-              </span>
-            </a>
+          <h3 className={subheadingClass}>{t.pressSectionTitle}</h3>
+          <div className="sm:max-w-md">
             <CopyBioCard />
           </div>
         </AppleReveal>

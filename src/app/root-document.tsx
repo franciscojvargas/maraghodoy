@@ -1,20 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import { spaceGrotesk } from "./fonts";
 import { siteConfig, PERSON_ID } from "@/content/site";
 import ClientLayout from "@/components/ClientLayout";
 import { translations, type Lang } from "@/content";
-
-// Tiene que llamarse como la variable que lee `--font-sans` en globals.css: si
-// no existe, la pila entera cae a la fuente del sistema. Va en <html> para que
-// el tema de Tailwind, que se resuelve en :root, también la vea.
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
-  display: "swap",
-});
 
 export function buildMetadata(lang: Lang): Metadata {
   const description = siteConfig.description[lang];
@@ -121,10 +112,11 @@ function buildJsonLd(lang: Lang) {
         description: siteConfig.description[lang],
         email: `mailto:${siteConfig.email}`,
         homeLocation: { "@type": "Place", name: "Sevilla, España" },
+        // Sólo perfiles. `socials.youtube` es un vídeo en el canal de otro, no
+        // un perfil suyo: aquí le diría a Google que ese canal es ella.
         sameAs: [
           siteConfig.socials.instagram,
           siteConfig.socials.soundcloud,
-          siteConfig.socials.youtube,
           siteConfig.socials.tiktok,
           siteConfig.socials.residentAdvisor,
         ].filter(Boolean),

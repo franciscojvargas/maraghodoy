@@ -8,10 +8,11 @@ import { useMounted } from "@/hooks/useMounted";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { siteConfig } from "@/content/site";
 import type { NavLabelKey } from "@/content";
-import { navLinks } from "@/content";
+import { localizedPath, navLinks } from "@/content";
 import { IconSoundCloud, IconInstagram, IconYouTube, IconTikTok, IconResidentAdvisor } from "./SocialIcons";
 import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { usePathname } from "next/navigation";
 import { useSectionNav } from "@/hooks/useSectionNav";
 import type { MobileSection } from "@/context/SliderContext";
 
@@ -85,8 +86,14 @@ function useActiveSection(enabled: boolean): MobileSection | null {
   return enabled ? active : null;
 }
 
+/**
+ * Enlaces y no botones: cada idioma es una URL, así que el HTML lleva un
+ * `<a href>` a la otra versión —lo siguen los rastreadores y funciona sin JS—.
+ * Con JS, `setLang` guarda la preferencia y conserva la sección (el hash).
+ */
 function LangSwitch({ variant }: { variant: "bar" | "drawer" }) {
   const { lang, setLang, t } = useLanguage();
+  const pathname = usePathname();
   const idle = variant === "bar" ? "text-neutral-400 hover:text-white" : "text-neutral-300 hover:text-white";
   return (
     <div
@@ -99,17 +106,23 @@ function LangSwitch({ variant }: { variant: "bar" | "drawer" }) {
       }
     >
       {(["es", "en"] as const).map((code) => (
-        <button
+        <a
           key={code}
-          type="button"
-          onClick={() => setLang(code)}
-          aria-pressed={lang === code}
+          href={localizedPath(pathname, code)}
+          hrefLang={code}
+          onClick={(e) => {
+            // Ctrl/Cmd/Mayús + clic abren en otra pestaña: eso es del navegador.
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            setLang(code);
+          }}
+          aria-current={lang === code ? "true" : undefined}
           className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
             lang === code ? "bg-white text-black" : idle
           }`}
         >
           {code.toUpperCase()}
-        </button>
+        </a>
       ))}
     </div>
   );
@@ -137,7 +150,10 @@ export default function Nav() {
   useLockBodyScroll(menuOpen);
 
   const menuRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(menuRef, menuOpen);
+  const burgerRef = useRef<HTMLButtonElement>(null);
+  // El botón que cierra el cajón está en la cabecera, fuera de él: entra en la
+  // ronda de foco para que se pueda llegar con el teclado.
+  useFocusTrap(menuRef, menuOpen, burgerRef);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -168,7 +184,10 @@ export default function Nav() {
         aria-hidden
       />
       {/* Cerrado sigue en el DOM (así la salida se anima), pero `inert` y sin
-          rol: ni se enfoca ni cuenta como diálogo abierto. */}
+          rol: ni se enfoca ni cuenta como diálogo abierto. Abierto no lleva
+          `aria-modal`: escondería del lector de pantalla la cabecera, que es
+          donde está el botón de cierre. Lo que se aparta es el fondo, que
+          `ClientLayout` deja `inert`. */}
       <div
         ref={menuRef}
         data-open={menuOpen}
@@ -176,7 +195,6 @@ export default function Nav() {
         className="drawer-panel fixed top-0 right-0 bottom-0 w-full max-w-[280px] z-[9999] flex flex-col bg-neutral-950 border-l border-neutral-700 shadow-2xl"
         style={{ boxShadow: "-10px 0 40px rgba(0,0,0,0.5)" }}
         role={menuOpen ? "dialog" : undefined}
-        aria-modal={menuOpen ? "true" : undefined}
         aria-label={menuOpen ? t.navMenu : undefined}
       >
             <div className="flex flex-col gap-0.5 pt-24 pb-8 px-6 overflow-y-auto">
@@ -321,6 +339,7 @@ export default function Nav() {
           </div>
 
           <button
+            ref={burgerRef}
             type="button"
             onClick={() => setMenuOpen(!menuOpen)}
             className="nav:hidden flex items-center justify-center w-10 h-10 rounded-lg text-white hover:bg-white/10 transition min-h-[44px] min-w-[44px]"

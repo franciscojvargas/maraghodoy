@@ -1,4 +1,11 @@
 import { siteConfig, PERSON_ID } from "./site";
+import type { Lang } from "./index";
+
+/** Un texto igual en los dos idiomas, o uno por idioma. */
+export type Localized = string | Readonly<Record<Lang, string>>;
+
+export const localize = (text: Localized, lang: Lang) =>
+  typeof text === "string" ? text : text[lang];
 
 export type EventItem = {
   id: string;
@@ -21,8 +28,11 @@ export type EventItem = {
    * Da nombre al MusicEvent del JSON-LD; sin él, el evento se llama por la sala.
    */
   party?: string;
-  /** El resto del contexto: b2b, duración, lugar concreto… No artistas. */
-  note?: string;
+  /**
+   * El resto del contexto: b2b, duración, lugar concreto… No artistas. Si lleva
+   * palabras que se traducen ("junto a…"), va como `{ es, en }`.
+   */
+  note?: Localized;
   /** Entradas, evento de RA o post del cartel. Sólo se pinta si hay algo. */
   url?: string;
   /**
@@ -79,7 +89,7 @@ export const events: readonly EventItem[] = [
     city: "Béjar",
     country: "ES",
     poster: "2024-06-29-adn-sound-festival",
-    note: "Recinto Ferial · 2 escenarios",
+    note: { es: "Recinto Ferial · 2 escenarios", en: "Recinto Ferial · 2 stages" },
     lineup: ["Aida Blanco", "Alex Vigo", "Dan Vaxx", "Daniella Da Silva", "David Mallada", "Essan", "Iban Zero", "Javi Bici Jr", "KATNP", "Candy Cox", "Joanna Coelho", "Rhynagüer", "Sara Krin", "Valentina Izumi", "Alekk", "Angel Valiente", "Alberto Molines", "Cristhian Baratta", "Fran P", "Pau", "PLVZA"],
   },
   {
@@ -163,7 +173,10 @@ export const events: readonly EventItem[] = [
     city: "Sevilla",
     country: "ES",
     poster: "2025-11-08-electrolunch-xxl",
-    note: "Parque Magallanes · junto a Torre Sevilla",
+    note: {
+      es: "Parque Magallanes · junto a Torre Sevilla",
+      en: "Parque Magallanes · next to Torre Sevilla",
+    },
     lineup: ["Phran", "Álvaro Texture", "Jade Tansa", "Adex", "Ruido! DJs"],
   },
   {
@@ -209,7 +222,10 @@ export const events: readonly EventItem[] = [
     city: "Sevilla",
     country: "ES",
     poster: "2026-03-07-electrolunch-xxl",
-    note: "Parque Magallanes · junto a Torre Sevilla",
+    note: {
+      es: "Parque Magallanes · junto a Torre Sevilla",
+      en: "Parque Magallanes · next to Torre Sevilla",
+    },
     lineup: ["Kenny Larkin", "Nix", "Gala"],
   },
   {

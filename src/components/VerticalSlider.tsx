@@ -13,8 +13,9 @@ const WHEEL_COOLDOWN_MS = 500;
 
 function SliderInner({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { currentIndex, setTotalSlides, goToSlide } = useSlider();
-  const total = React.Children.count(children);
+  const { currentIndex, setTotalSlides, goToSlide, menuOpen } = useSlider();
+  const slides = React.Children.toArray(children);
+  const total = slides.length;
   const touchStartY = useRef(0);
 
   useLayoutEffect(() => {
@@ -83,6 +84,8 @@ function SliderInner({ children }: { children: React.ReactNode }) {
   }, [goToSlide]);
 
   useEffect(() => {
+    // Con el cajón abierto las flechas no son para el slider que queda detrás.
+    if (menuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const idx = currentIndexRef.current;
       if (e.key === "ArrowDown" || e.key === "PageDown") goToSlide(idx + 1);
@@ -93,7 +96,7 @@ function SliderInner({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goToSlide]);
+  }, [goToSlide, menuOpen]);
 
   /** En qué borde estaba el bloque con scroll propio al empezar el gesto. */
   const touchEdges = useRef({ atTop: true, atBottom: true });
@@ -131,7 +134,15 @@ function SliderInner({ children }: { children: React.ReactNode }) {
       onTouchEndCapture={handleTouchEnd}
     >
       <div ref={trackRef} className="slider-track flex h-full flex-col">
-        {children}
+        {/* Sólo el pase a la vista es interactivo. Si el foco pudiera entrar en
+            otro (tabulando, o con un lector de pantalla), el navegador
+            desplazaría este contenedor para enseñarlo y el slider, que sólo
+            sabe de su `transform`, se quedaría descuadrado. */}
+        {slides.map((slide, i) => (
+          <div key={i} className="h-[var(--slide-h)] w-full shrink-0" inert={i !== currentIndex}>
+            {slide}
+          </div>
+        ))}
       </div>
     </div>
   );

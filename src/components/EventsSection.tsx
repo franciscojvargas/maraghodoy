@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useLanguage } from "@/context/LanguageContext";
-import { orderedEvents, posterFull, posterThumb, type EventItem } from "@/content/events";
+import { localize, orderedEvents, posterFull, posterThumb, type EventItem } from "@/content/events";
+import type { Lang } from "@/content";
 import { AppleReveal } from "./AnimatedSection";
 import { ImageLightbox } from "./ImageLightbox";
 import SectionHeading from "./SectionHeading";
@@ -42,10 +43,11 @@ const withoutAccents = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Sin tildes, para que "Los Ángeles" y "Los Angeles" cuenten como la misma. */
-function contextLine(event: EventItem) {
+function contextLine(event: EventItem, lang: Lang) {
   const city =
     withoutAccents(event.venue) === withoutAccents(event.city) ? null : event.city;
-  return [city, event.party, event.note].filter(Boolean).join(" · ");
+  const note = event.note ? localize(event.note, lang) : null;
+  return [city, event.party, note].filter(Boolean).join(" · ");
 }
 
 function dayAndMonth(formatter: Intl.DateTimeFormat, iso: string) {
@@ -58,17 +60,19 @@ function dayAndMonth(formatter: Intl.DateTimeFormat, iso: string) {
 
 function EventRow({
   event,
+  lang,
   formatter,
   linkLabel,
   onOpenPoster,
 }: {
   event: EventItem;
+  lang: Lang;
   formatter: Intl.DateTimeFormat;
   linkLabel: string;
   onOpenPoster?: () => void;
 }) {
   const { day, month } = dayAndMonth(formatter, event.date);
-  const context = contextLine(event);
+  const context = contextLine(event, lang);
 
   // La miniatura sigue siendo el botón accesible; el `onClick` de la fila sólo
   // amplía la diana táctil.
@@ -190,6 +194,7 @@ export default function EventsSection({
             <EventRow
               key={event.id}
               event={event}
+              lang={lang}
               formatter={formatterFor(event.timeZone)}
               linkLabel={t.eventsLink}
               onOpenPoster={
