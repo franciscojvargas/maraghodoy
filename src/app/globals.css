@@ -99,6 +99,16 @@ body {
   opacity: 0;
 }
 
+/*
+ * Entra deslizando, sin fundido. Para el titular del hero, que es el LCP de la
+ * página (la foto, al ocupar toda la pantalla, no cuenta): a opacidad 0 el
+ * navegador no lo da por pintado hasta que la animación termina, y el LCP se
+ * iba 1,2 s por detrás del primer pintado.
+ */
+.enter.enter-solid {
+  animation-name: slide-in;
+}
+
 /* Sólo desliza: lo que va dentro ya tiene su propio fundido (RevealText). */
 .reveal.reveal-solid[data-inview="pending"] {
   opacity: 1;

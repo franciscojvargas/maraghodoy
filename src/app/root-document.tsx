@@ -5,6 +5,7 @@ import "./globals.css";
 import { spaceGrotesk } from "./fonts";
 import { siteConfig, PERSON_ID } from "@/content/site";
 import ClientLayout from "@/components/ClientLayout";
+import JsonLd from "@/components/JsonLd";
 import { translations, type Lang } from "@/content";
 
 export function buildMetadata(lang: Lang): Metadata {
@@ -144,10 +145,7 @@ export default function RootDocument({
   return (
     <html lang={lang} className={`dark ${spaceGrotesk.variable}`}>
       <body className="min-h-screen bg-black text-white antialiased font-sans">
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(buildJsonLd(lang)) }}
-        />
+        <JsonLd data={buildJsonLd(lang)} />
         <ClientLayout>{children}</ClientLayout>
         <SpeedInsights />
         <Analytics />

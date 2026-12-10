@@ -10,8 +10,13 @@ const SECTIONS = navLinks.map((l) => l.section);
 const isSection = (value: string): value is MobileSection =>
   (SECTIONS as readonly string[]).includes(value);
 
+/**
+ * Sin `decodeURIComponent`: los ids de sección son ASCII y no hay nada que
+ * decodificar, y con un hash mal formado (`/#%`) lanzaba `URIError` dentro del
+ * efecto, que en el móvil tiraba la página entera.
+ */
 function sectionFromHash(hash: string): MobileSection {
-  const raw = decodeURIComponent(hash.replace(/^#/, ""));
+  const raw = hash.replace(/^#/, "");
   return isSection(raw) ? raw : "presentacion";
 }
 
