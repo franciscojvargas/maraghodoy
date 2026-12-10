@@ -89,6 +89,21 @@ await new Promise((resolve, reject) => {
 try {
   const rawEs = await (await fetch(`${BASE}/`)).text();
   const rawEn = await (await fetch(`${BASE}/en`)).text();
+  /**
+   * Hosts de todas las URL absolutas que cita un HTML. Se compara el host
+   * exacto y no un trozo de texto: "drive.google.com" también es subcadena de
+   * "drive.google.com.otra.cosa".
+   */
+  const hostsIn = (html) =>
+    new Set(
+      [...html.matchAll(/https?:\/\/[^\s"'<>\\]+/g)].flatMap((m) => {
+        try {
+          return [new URL(m[0]).hostname];
+        } catch {
+          return [];
+        }
+      })
+    );
   // La bio va partida en un <span> por palabra para el revelado, así que hay que
   // comparar sobre el texto sin etiquetas, no sobre el HTML crudo.
   const plano = (html) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -122,9 +137,14 @@ try {
     /<a href="\/en" hrefLang="en"/.test(rawEs) && /<a href="\/" hrefLang="es"/.test(rawEn)
   );
   // `sameAs` sólo lleva perfiles: el vídeo de YouTube es del canal de otro.
-  const sameAs = rawEs.match(/"sameAs":\[[^\]]*\]/)?.[0] ?? "";
-  check("JSON-LD: sameAs sin el vídeo de YouTube", sameAs.includes("instagram.com") && !sameAs.includes("youtu"), sameAs);
-  check("sin enlaces a Google Drive", !rawEs.includes("drive.google.com") && !rawEn.includes("drive.google.com"));
+  const sameAs = JSON.parse(rawEs.match(/"sameAs":(\[[^\]]*\])/)?.[1] ?? "[]");
+  const sameAsHosts = new Set(sameAs.map((url) => new URL(url).hostname));
+  check(
+    "JSON-LD: sameAs sin el vídeo de YouTube",
+    sameAsHosts.has("instagram.com") && !sameAsHosts.has("youtu.be") && !sameAsHosts.has("www.youtube.com"),
+    [...sameAsHosts].join(", ")
+  );
+  check("sin enlaces a Google Drive", !hostsIn(rawEs).has("drive.google.com") && !hostsIn(rawEn).has("drive.google.com"));
   // El host que sirve Vercel es www: sin él, canonical y hreflang apuntan a una redirección.
   check(
     "canonical en el host www",
@@ -140,7 +160,7 @@ try {
   check("apple-touch-icon", (await fetch(`${BASE}/apple-icon.png`)).ok);
 
   // Cero terceros al cargar: ni carátulas de YouTube ni preconnect.
-  check("sin referencias a i.ytimg.com en el HTML", !rawEs.includes("ytimg.com") && !rawEn.includes("ytimg.com"));
+  check("sin referencias a i.ytimg.com en el HTML", !hostsIn(rawEs).has("i.ytimg.com") && !hostsIn(rawEn).has("i.ytimg.com"));
   const videoIds = [...new Set([...rawEs.matchAll(/\/images\/videos\/([\w-]{11})\.webp/g)].map((m) => m[1]))];
   const postersOk = await Promise.all(videoIds.map(async (id) => (await fetch(`${BASE}/images/videos/${id}.webp`)).ok));
   check("carátulas de vídeo locales", videoIds.length > 0 && postersOk.every(Boolean), `${videoIds.length} vídeos`);
