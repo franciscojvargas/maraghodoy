@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/context/LanguageContext";
 import { useSlider } from "@/context/SliderContext";
 import { useIsMobile } from "@/hooks/useMediaQuery";
@@ -14,6 +13,7 @@ import { IconSoundCloud, IconInstagram, IconYouTube, IconTikTok, IconResidentAdv
 import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useSectionNav } from "@/hooks/useSectionNav";
+import type { MobileSection } from "@/context/SliderContext";
 
 /** Entrada por CSS (`.enter`): con framer el HTML traía la cabecera a opacidad 0 hasta hidratar. */
 const headerEnter = {
@@ -28,36 +28,95 @@ function getNavLabel(href: string, t: Record<NavLabelKey, string>) {
   return item ? t[item.labelKey] : "";
 }
 
+/** Las tres rayas se cruzan por CSS (`.burger` en globals.css). */
 function MenuButtonIcon({ open }: { open: boolean }) {
   return (
-    <span className="relative flex h-5 w-6 flex-col justify-between items-stretch" aria-hidden>
-      <motion.span
-        className="block h-0.5 w-full bg-white origin-center rounded-full"
-        animate={{
-          rotate: open ? 45 : 0,
-          y: open ? 6 : 0,
-        }}
-        transition={{ type: "tween", duration: 0.25, ease: "easeInOut" }}
-      />
-      <motion.span
-        className="block h-0.5 w-full bg-white origin-center rounded-full"
-        animate={{ opacity: open ? 0 : 1 }}
-        transition={{ duration: 0.15 }}
-      />
-      <motion.span
-        className="block h-0.5 w-full bg-white origin-center rounded-full"
-        animate={{
-          rotate: open ? -45 : 0,
-          y: open ? -6 : 0,
-        }}
-        transition={{ type: "tween", duration: 0.25, ease: "easeInOut" }}
-      />
+    <span className="burger relative flex h-5 w-6 flex-col justify-between items-stretch" data-open={open} aria-hidden>
+      <span className="block h-0.5 w-full bg-white origin-center rounded-full" />
+      <span className="block h-0.5 w-full bg-white origin-center rounded-full" />
+      <span className="block h-0.5 w-full bg-white origin-center rounded-full" />
     </span>
   );
 }
 
-export default function Nav() {
+const SPY_IDS = ["presentacion", "principal", "eventos", "media", "rider", "contacto"] as const;
+
+/**
+ * Sección a la vista en la home de escritorio, para marcarla en la barra. Un
+ * IntersectionObserver con la franja central de la pantalla como raíz: sin
+ * listener de scroll. La bio (`#principal`) cuenta como presentación.
+ */
+function useActiveSection(enabled: boolean): MobileSection | null {
+  const [active, setActive] = useState<MobileSection | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let observer: IntersectionObserver | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+
+    const start = () => {
+      const nodes = SPY_IDS.map((id) => document.getElementById(id)).filter((n) => n !== null);
+      // El árbol de escritorio puede llegar un instante después (chunk dinámico).
+      if (nodes.length < SPY_IDS.length && tries++ < 20) {
+        timer = setTimeout(start, 250);
+        return;
+      }
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const id = entry.target.id;
+            setActive(id === "principal" ? "presentacion" : (id as MobileSection));
+          }
+        },
+        { rootMargin: "-45% 0px -55% 0px" }
+      );
+      nodes.forEach((n) => observer!.observe(n));
+    };
+    start();
+
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+    };
+  }, [enabled]);
+
+  return enabled ? active : null;
+}
+
+function LangSwitch({ variant }: { variant: "bar" | "drawer" }) {
   const { lang, setLang, t } = useLanguage();
+  const idle = variant === "bar" ? "text-neutral-400 hover:text-white" : "text-neutral-300 hover:text-white";
+  return (
+    <div
+      role="group"
+      aria-label={t.navLanguage}
+      className={
+        variant === "bar"
+          ? "flex items-center gap-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/10 px-1 py-1"
+          : "flex gap-1 rounded-full bg-neutral-800 border border-neutral-600 px-1 py-1 w-fit"
+      }
+    >
+      {(["es", "en"] as const).map((code) => (
+        <button
+          key={code}
+          type="button"
+          onClick={() => setLang(code)}
+          aria-pressed={lang === code}
+          className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+            lang === code ? "bg-white text-black" : idle
+          }`}
+        >
+          {code.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function Nav() {
+  const { t } = useLanguage();
   const isMobile = useIsMobile();
   const { goToSlide, currentIndex, currentSection, menuOpen, setMenuOpen } = useSlider();
   const { goToSection, onHome, homeHref } = useSectionNav();
@@ -91,36 +150,35 @@ export default function Nav() {
 
   const closeMenu = () => setMenuOpen(false);
 
+  const spied = useActiveSection(!isMobile && onHome);
+  // En móvil manda la sección del slider; en escritorio, la que está a la vista.
+  // Fuera de la home sólo existe la ruta de eventos.
+  const activeSection = !onHome ? "eventos" : isMobile ? currentSection : spied;
+
   const headerScrolled = onSlider
     ? currentSection !== "presentacion" || currentIndex > 0
     : scrolled;
 
   const mobileMenu = (
-    <AnimatePresence>
-      {menuOpen && mounted && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/90 z-[9998]"
-            onClick={closeMenu}
-            aria-hidden
-            style={{ top: 0, left: 0, right: 0, bottom: 0 }}
-          />
-          <motion.div
-            ref={menuRef}
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", damping: 28, stiffness: 200 }}
-            className="fixed top-0 right-0 bottom-0 w-full max-w-[280px] z-[9999] flex flex-col bg-neutral-950 border-l border-neutral-700 shadow-2xl"
-            style={{ boxShadow: "-10px 0 40px rgba(0,0,0,0.5)" }}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t.navMenu}
-          >
+    <>
+      <div
+        data-open={menuOpen}
+        className="drawer-backdrop fixed inset-0 bg-black/90 z-[9998]"
+        onClick={closeMenu}
+        aria-hidden
+      />
+      {/* Cerrado sigue en el DOM (así la salida se anima), pero `inert` y sin
+          rol: ni se enfoca ni cuenta como diálogo abierto. */}
+      <div
+        ref={menuRef}
+        data-open={menuOpen}
+        inert={!menuOpen}
+        className="drawer-panel fixed top-0 right-0 bottom-0 w-full max-w-[280px] z-[9999] flex flex-col bg-neutral-950 border-l border-neutral-700 shadow-2xl"
+        style={{ boxShadow: "-10px 0 40px rgba(0,0,0,0.5)" }}
+        role={menuOpen ? "dialog" : undefined}
+        aria-modal={menuOpen ? "true" : undefined}
+        aria-label={menuOpen ? t.navMenu : undefined}
+      >
             <div className="flex flex-col gap-0.5 pt-24 pb-8 px-6 overflow-y-auto">
               {navLinks.map(({ href, section }) => (
                 <button
@@ -130,9 +188,9 @@ export default function Nav() {
                     goToSection(section);
                     closeMenu();
                   }}
-                  aria-current={currentSection === section ? "page" : undefined}
+                  aria-current={activeSection === section ? "page" : undefined}
                   className={`py-3.5 px-4 rounded-lg text-left font-medium hover:bg-white/10 active:bg-white/15 transition w-full ${
-                    currentSection === section ? "text-white bg-white/5" : "text-neutral-300"
+                    activeSection === section ? "text-white bg-white/5" : "text-neutral-300"
                   }`}
                 >
                   {getNavLabel(href, t)}
@@ -190,46 +248,11 @@ export default function Nav() {
               )}
             </div>
 
-            <div className="mt-6 px-6">
-              <div className="flex gap-1 rounded-full bg-neutral-800 border border-neutral-600 px-1 py-1 w-fit">
-                <button
-                  type="button"
-                  onClick={() => setLang("es")}
-                  className={`relative rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                    lang === "es" ? "text-black" : "text-neutral-300 hover:text-white"
-                  }`}
-                >
-                  {lang === "es" && (
-                    <motion.span
-                      layoutId="nav-lang-pill-mobile"
-                      className="absolute inset-0 rounded-full bg-white"
-                      transition={{ type: "spring", bounce: 0.2, duration: 0.4 }}
-                    />
-                  )}
-                  <span className="relative z-10">ES</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLang("en")}
-                  className={`relative rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                    lang === "en" ? "text-black" : "text-neutral-300 hover:text-white"
-                  }`}
-                >
-                  {lang === "en" && (
-                    <motion.span
-                      layoutId="nav-lang-pill-mobile"
-                      className="absolute inset-0 rounded-full bg-white"
-                      transition={{ type: "spring", bounce: 0.2, duration: 0.4 }}
-                    />
-                  )}
-                  <span className="relative z-10">EN</span>
-                </button>
-              </div>
+            <div className="mt-6 px-6 pb-8">
+              <LangSwitch variant="drawer" />
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+      </div>
+    </>
   );
 
   return (
@@ -274,9 +297,9 @@ export default function Nav() {
                   key={href}
                   type="button"
                   onClick={() => goToSection(section)}
-                  aria-current={currentSection === section ? "page" : undefined}
+                  aria-current={activeSection === section ? "page" : undefined}
                   className={`text-sm font-medium transition px-3 py-2 rounded-lg hover:text-white min-h-[44px] ${
-                    currentSection === section ? "text-white" : "text-neutral-400"
+                    activeSection === section ? "text-white" : "text-neutral-400"
                   }`}
                 >
                   {getNavLabel(href, t)}
@@ -285,46 +308,16 @@ export default function Nav() {
                 <a
                   key={href}
                   href={onHome ? `#${section}` : `${homeHref}#${section}`}
-                  className="text-sm font-medium transition px-3 py-2 rounded-lg text-neutral-400 hover:text-white"
+                  aria-current={activeSection === section ? "location" : undefined}
+                  className={`text-sm font-medium transition px-3 py-2 rounded-lg hover:text-white ${
+                    activeSection === section ? "text-white" : "text-neutral-400"
+                  }`}
                 >
                   {getNavLabel(href, t)}
                 </a>
               )
             )}
-            <div className="flex items-center gap-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/10 px-1 py-1">
-              <button
-                type="button"
-                onClick={() => setLang("es")}
-                className={`relative rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                  lang === "es" ? "text-black" : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                {lang === "es" && (
-                  <motion.span
-                    layoutId="nav-lang-pill"
-                    className="absolute inset-0 rounded-full bg-white"
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.4 }}
-                  />
-                )}
-                <span className="relative z-10">ES</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang("en")}
-                className={`relative rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                  lang === "en" ? "text-black" : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                {lang === "en" && (
-                  <motion.span
-                    layoutId="nav-lang-pill"
-                    className="absolute inset-0 rounded-full bg-white"
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.4 }}
-                  />
-                )}
-                <span className="relative z-10">EN</span>
-              </button>
-            </div>
+            <LangSwitch variant="bar" />
           </div>
 
           <button

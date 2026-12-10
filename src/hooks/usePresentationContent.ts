@@ -9,6 +9,7 @@ export function usePresentationContent() {
       title: t.homeTitle,
       subtitle: t.homeSubtitle,
       tagline: t.homeTagline,
+      facts: t.heroFacts,
     },
     blocks: t.principalBlocks,
   };

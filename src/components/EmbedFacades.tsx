@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import { IconSoundCloud } from "./SocialIcons";
+import { videoPoster } from "@/content/site";
 
 
 function PlayIcon({ className }: { className?: string }) {
@@ -33,14 +34,13 @@ export function YouTubeFacade({ id, title }: { id: string; title: string }) {
     <button
       type="button"
       onClick={() => setLoaded(true)}
-      className="group/facade relative block w-full h-full text-left focus:outline-none focus:ring-2 focus:ring-white/50"
+      className="group/facade relative block w-full h-full text-left"
       aria-label={`Play: ${title}`}
     >
       <Image
-        src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
+        src={videoPoster(id)}
         alt={title}
         fill
-        unoptimized
         className="object-cover"
         sizes="(max-width: 768px) 100vw, 50vw"
       />
@@ -53,6 +53,14 @@ export function YouTubeFacade({ id, title }: { id: string; title: string }) {
     </button>
   );
 }
+
+/**
+ * Onda decorativa del reproductor. Alturas fijas calculadas con una fórmula:
+ * tienen que salir iguales en el prerender y en el cliente.
+ */
+const WAVE = Array.from({ length: 72 }, (_, i) =>
+  Math.round(22 + 78 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.23 + 1)))
+);
 
 export function SoundCloudFacade({ url, title }: { url: string; title: string }) {
   const [loaded, setLoaded] = useState(false);
@@ -75,13 +83,21 @@ export function SoundCloudFacade({ url, title }: { url: string; title: string })
     <button
       type="button"
       onClick={() => setLoaded(true)}
-      className="group/facade flex h-[166px] w-full items-center gap-5 px-6 text-left bg-gradient-to-br from-neutral-900 to-neutral-950 hover:from-neutral-800/90 hover:to-neutral-900 transition focus:outline-none focus:ring-2 focus:ring-white/50"
+      className="group/facade relative flex h-[166px] w-full items-center gap-5 overflow-hidden px-6 text-left bg-gradient-to-br from-neutral-900 to-neutral-950 hover:from-neutral-800/90 hover:to-neutral-900 transition"
       aria-label={`Play: ${title}`}
     >
-      <span className="flex items-center justify-center w-14 h-14 rounded-full bg-[#ff5500] text-white shadow-lg shrink-0 transition-transform group-hover/facade:scale-110">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-6 bottom-5 flex h-14 items-end gap-[3px] opacity-20 transition-opacity group-hover/facade:opacity-35 sm:inset-y-0 sm:left-auto sm:right-6 sm:my-auto sm:h-20 sm:w-[55%] sm:items-center"
+      >
+        {WAVE.map((h, i) => (
+          <span key={i} className="min-w-0 flex-1 rounded-full bg-white" style={{ height: `${h}%` }} />
+        ))}
+      </span>
+      <span className="relative flex items-center justify-center w-14 h-14 rounded-full bg-[#ff5500] text-white shadow-lg shrink-0 transition-transform group-hover/facade:scale-110">
         <PlayIcon className="w-7 h-7" />
       </span>
-      <span className="min-w-0">
+      <span className="relative min-w-0 max-sm:self-start max-sm:pt-9">
         <span className="block text-white font-medium truncate">{title}</span>
         <span className="mt-1 flex items-center gap-1.5 text-sm text-neutral-400">
           <IconSoundCloud className="w-4 h-4 text-[#ff5500]" />

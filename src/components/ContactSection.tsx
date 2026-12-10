@@ -5,6 +5,7 @@ import { siteConfig } from "@/content/site";
 import { useLanguage } from "@/context/LanguageContext";
 import { StaggerChildren } from "./AnimatedSection";
 import { IconInstagram } from "./SocialIcons";
+import SectionHeading from "./SectionHeading";
 import SectionJump from "./SectionJump";
 
 // El realce va por CSS y no por `whileHover`: en un contenedor, framer añade
@@ -99,10 +100,8 @@ export default function ContactSection() {
     <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6 md:py-20">
       <StaggerChildren staggerDelay={0.08}>
         <div>
-          <h2 className="text-2xl font-semibold mb-2">{t.contactTitle}</h2>
-          <p className="text-neutral-400 text-sm mb-8">
-            {t.contactSubline} · {t.contactBased}
-          </p>
+          <SectionHeading index="04" kicker={t.contactSubline} title={t.contactTitle} />
+          <p className="-mt-4 mb-8 text-sm text-neutral-400 md:-mt-6">{t.contactBased}</p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <EmailCard email={email} />

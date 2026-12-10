@@ -7,7 +7,7 @@
  */
 import sharp from "sharp";
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile, stat, rename, unlink } from "node:fs/promises";
+import { readdir, readFile, writeFile, stat, rename, unlink, mkdir, access } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -50,6 +50,27 @@ async function optimizeWebp(file, maxDim) {
   await record(file);
 }
 
+/**
+ * Miniatura para la rejilla de la galería. La celda mide como mucho ~320 px
+ * CSS, así que 640 cubre pantallas 2x; el original de 1600 sólo lo pide el
+ * visor. En el registro se guarda el hash del original: si la foto cambia, la
+ * miniatura se rehace.
+ */
+const THUMB_WIDTH = 640;
+async function galleryThumb(file) {
+  const out = path.join(path.dirname(file), "thumbs", path.basename(file));
+  const source = await sha256(file);
+  const exists = await access(out).then(() => true, () => false);
+  if (exists && manifest[key(out)] === source) return;
+  await mkdir(path.dirname(out), { recursive: true });
+  await sharp(file)
+    .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
+    .webp({ quality: 76, effort: 6 })
+    .toFile(out);
+  manifest[key(out)] = source;
+  console.log(`${key(out)}: ${Math.round((await stat(out)).size / 1024)}K`);
+}
+
 async function pngToWebp(file, maxDim) {
   const out = file.replace(/\.png$/, ".webp");
   await sharp(file)
@@ -65,10 +86,12 @@ async function walk(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       // events/ ya lo comprime prepare-posters.mjs; repasarlo sólo degradaría.
-      if (entry.name === "events") continue;
+      // thumbs/ y videos/ son derivados: se generan, no se recomprimen.
+      if (["events", "thumbs", "videos"].includes(entry.name)) continue;
       await walk(full);
     } else if (entry.name.endsWith(".webp")) {
       await optimizeWebp(full, entry.name === "hero.webp" ? 2400 : 1600);
+      if (path.basename(dir) === "gallery") await galleryThumb(full);
     } else if (entry.name.endsWith(".png")) {
       await pngToWebp(full, 600);
     }

@@ -2,6 +2,7 @@
 
 import { useLanguage } from "@/context/LanguageContext";
 import { AppleReveal } from "./AnimatedSection";
+import SectionHeading from "./SectionHeading";
 import SectionJump from "./SectionJump";
 
 function Group({
@@ -37,7 +38,7 @@ export default function RiderSection() {
   return (
     <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6 md:py-16">
       <AppleReveal delay={0}>
-        <h2 className="mb-6 text-2xl font-semibold text-white">{t.riderTitle}</h2>
+        <SectionHeading index="03" kicker={t.riderKicker} title={t.riderTitle} />
 
         <div className="overflow-hidden rounded-2xl border border-white/15 bg-white/[0.03]">
           {/* El 5/7 iguala las dos columnas: cinco líneas contra siete. */}

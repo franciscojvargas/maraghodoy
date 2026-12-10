@@ -1,6 +1,5 @@
 "use client";
 
-import { MotionConfig } from "framer-motion";
 import { usePathname } from "next/navigation";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { SliderProvider } from "@/context/SliderContext";
@@ -32,13 +31,11 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   return (
-    <MotionConfig reducedMotion="user">
-      <LanguageProvider>
-        <SliderProvider>
-          <Shell>{children}</Shell>
-          <LanguageSuggestion />
-        </SliderProvider>
-      </LanguageProvider>
-    </MotionConfig>
+    <LanguageProvider>
+      <SliderProvider>
+        <Shell>{children}</Shell>
+        <LanguageSuggestion />
+      </SliderProvider>
+    </LanguageProvider>
   );
 }
