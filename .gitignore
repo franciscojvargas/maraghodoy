@@ -11,3 +11,6 @@ build/
 .DS_Store
 *.log
 *.tsbuildinfo
+
+# Lo regenera Next en cada dev/build/typegen, con rutas distintas en cada caso.
+next-env.d.ts
