@@ -6,9 +6,12 @@ import { createPortal } from "react-dom";
 import { useLockBodyScroll } from "@/hooks/useLockBodyScroll";
 import { useMounted } from "@/hooks/useMounted";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useLanguage } from "@/context/LanguageContext";
 
 const SWIPE_THRESHOLD = 50;
+/** Algo por encima de 1: el navegador puede dar 1,0001 sin que haya zoom. */
+const MAX_SWIPE_SCALE = 1.05;
 
 type ImageItem = { src: string; alt: string };
 
@@ -38,6 +41,7 @@ export function ImageLightbox({
   );
 
   useLockBodyScroll();
+  useBackToClose(onClose);
 
   useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
@@ -53,14 +57,23 @@ export function ImageLightbox({
   const rootRef = useRef<HTMLDivElement>(null);
   useFocusTrap(rootRef, true);
 
-  const touchStartX = useRef(0);
+  // Sólo desliza un dedo sobre la imagen sin ampliar: con zoom, o al
+  // pellizcar, el gesto es para leer el cartel y no puede cambiarlo.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.touches[0].clientX;
+    const zoomed = (window.visualViewport?.scale ?? 1) > MAX_SWIPE_SCALE;
+    const { clientX: x, clientY: y } = e.touches[0];
+    swipeStart.current = e.touches.length === 1 && !zoomed ? { x, y } : null;
   };
   const onTouchEnd = (e: React.TouchEvent) => {
-    const delta = e.changedTouches[0].clientX - touchStartX.current;
-    if (delta < -SWIPE_THRESHOLD && hasNext) onSelectIndex(currentIndex + 1);
-    else if (delta > SWIPE_THRESHOLD && hasPrev) onSelectIndex(currentIndex - 1);
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) return;
+    const { clientX, clientY } = e.changedTouches[0];
+    const deltaX = clientX - start.x;
+    if (Math.abs(deltaX) < SWIPE_THRESHOLD || Math.abs(deltaX) < Math.abs(clientY - start.y)) return;
+    if (deltaX < 0 && hasNext) onSelectIndex(currentIndex + 1);
+    else if (deltaX > 0 && hasPrev) onSelectIndex(currentIndex - 1);
   };
 
   const mounted = useMounted();
@@ -158,7 +171,8 @@ export function ImageLightbox({
             className="enter max-h-[75vh] w-auto object-contain rounded-lg"
             style={{ "--reveal-duration": "0.35s", "--reveal-ease": "ease-out" } as React.CSSProperties}
             sizes="100vw"
-            priority
+            loading="eager"
+            fetchPriority="high"
           />
         </div>
       </div>

@@ -50,6 +50,15 @@ function contextLine(event: EventItem, lang: Lang) {
   return [city, event.party, note].filter(Boolean).join(" · ");
 }
 
+/**
+ * Nombre del cartel para el lector de pantalla. Lleva fiesta y fecha: sólo con
+ * la sala, los de Cosmos Club o Pandora se anunciaban todos igual.
+ */
+function posterLabel(event: EventItem, formatter: Intl.DateTimeFormat, prefix: string) {
+  const name = [event.party, event.venue, event.city].filter(Boolean).join(" · ");
+  return `${prefix}: ${name}, ${formatter.format(new Date(event.date))}`;
+}
+
 function dayAndMonth(formatter: Intl.DateTimeFormat, iso: string) {
   const parts = formatter.formatToParts(new Date(iso));
   return {
@@ -63,12 +72,14 @@ function EventRow({
   lang,
   formatter,
   linkLabel,
+  posterPrefix,
   onOpenPoster,
 }: {
   event: EventItem;
   lang: Lang;
   formatter: Intl.DateTimeFormat;
   linkLabel: string;
+  posterPrefix: string;
   onOpenPoster?: () => void;
 }) {
   const { day, month } = dayAndMonth(formatter, event.date);
@@ -91,12 +102,12 @@ function EventRow({
               e.stopPropagation();
               onOpenPoster?.();
             }}
-            aria-label={`${event.venue} · ${event.city}`}
-            className="group block h-full w-full rounded-lg"
+            aria-label={posterLabel(event, formatter, posterPrefix)}
+            className="group relative block h-full w-full rounded-lg"
           >
             <Image
               src={posterThumb(event.poster)}
-              alt={`${event.venue} · ${event.city}`}
+              alt=""
               fill
               className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
               sizes="(max-width: 640px) 64px, (max-width: 1024px) 80px, 96px"
@@ -168,9 +179,9 @@ export default function EventsSection({
         .filter((event) => event.poster)
         .map((event) => ({
           src: posterFull(event.poster!),
-          alt: `${event.venue} · ${event.city}`,
+          alt: posterLabel(event, formatterFor(event.timeZone), t.eventsPoster),
         })),
-    [list]
+    [list, formatterFor, t]
   );
 
   return (
@@ -197,6 +208,7 @@ export default function EventsSection({
               lang={lang}
               formatter={formatterFor(event.timeZone)}
               linkLabel={t.eventsLink}
+              posterPrefix={t.eventsPoster}
               onOpenPoster={
                 event.poster
                   ? () =>
@@ -230,6 +242,7 @@ export default function EventsSection({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
             className={`hidden md:inline-flex ${seeAllClass}`}
           >
             {expanded ? t.eventsSeeLess : t.eventsSeeAll}

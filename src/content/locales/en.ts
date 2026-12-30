@@ -50,6 +50,7 @@ export default {
   eventsSeeAll: "See all events",
   eventsSeeLess: "Show less",
   eventsLink: "View event",
+  eventsPoster: "Poster",
   eventsEmpty: "Upcoming dates to be confirmed. Get in touch for booking.",
   eventsMetaTitle: "Events | Mara Ghodoy",
   eventsMetaDescription:

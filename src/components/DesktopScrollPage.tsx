@@ -40,7 +40,8 @@ export default function DesktopScrollPage() {
             alt="Mara Ghodoy"
             fill
             className="hero-media object-cover object-[50%_46%]"
-            priority
+            preload
+            fetchPriority="high"
             sizes="100vw"
           />
           {/* Oscuro arriba para la barra y abajo para el titular; el centro,
@@ -93,9 +94,9 @@ export default function DesktopScrollPage() {
         <ContactSection />
       </section>
 
-      <footer id="footer" className="pt-4">
+      <div className="pt-4">
         <Footer />
-      </footer>
+      </div>
     </main>
   );
 }
