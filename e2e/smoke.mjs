@@ -1,4 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const PORT = 4173;
@@ -68,10 +69,18 @@ const scrollSettled = (page) =>
       })
   );
 
-const server = spawn("npx", ["serve", "out", "-l", String(PORT)], {
-  stdio: "ignore",
-  shell: process.platform === "win32",
-});
+// Con el puerto ocupado las pruebas irían contra el servidor de otro.
+if (await fetch(BASE).then(() => true, () => false)) {
+  console.error(`El puerto ${PORT} ya está en uso: cierra ese servidor y repite.`);
+  process.exit(1);
+}
+
+// Directo con node y no con `npx`: npx no pasa la señal a su hijo, y al acabar
+// quedaba un `serve` huérfano por cada ejecución.
+const SERVE = fileURLToPath(new URL("../node_modules/serve/build/main.js", import.meta.url));
+const server = spawn(process.execPath, [SERVE, "out", "-l", String(PORT)], { stdio: "ignore" });
+// En `exit` y no en un `finally`: cubre también que el servidor no llegue a arrancar.
+process.on("exit", () => server.kill());
 await new Promise((resolve, reject) => {
   const started = Date.now();
   const poll = async () => {
@@ -923,12 +932,8 @@ try {
 
   await browser.close();
   check("sin errores de página", pageErrors.length === 0, pageErrors.join("; "));
-} finally {
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(server.pid), "/f", "/t"], { stdio: "ignore" });
-  } else {
-    server.kill();
-  }
+} catch (error) {
+  check("la prueba llega hasta el final", false, error.stack);
 }
 
 console.log(failures === 0 ? "\nSmoke OK" : `\n${failures} fallos`);
