@@ -27,7 +27,6 @@ export default function SectionLinksSlide() {
           fill
           className="object-cover object-center"
           sizes="100vw"
-          priority={false}
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/55 to-black/35" />
       </div>

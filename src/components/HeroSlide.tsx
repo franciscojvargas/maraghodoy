@@ -17,7 +17,8 @@ export default function HeroSlide() {
           alt="Mara Ghodoy"
           fill
           className="hero-media object-cover object-[50%_30%]"
-          priority
+          preload
+          fetchPriority="high"
           sizes="100vw"
         />
         <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.55)_0%,rgba(0,0,0,0.08)_24%,rgba(0,0,0,0.12)_46%,rgba(0,0,0,0.85)_74%,#000_100%)]" />

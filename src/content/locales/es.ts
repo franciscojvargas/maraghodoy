@@ -50,6 +50,7 @@ export default {
   eventsSeeAll: "Ver todos los eventos",
   eventsSeeLess: "Ver menos",
   eventsLink: "Ver evento",
+  eventsPoster: "Cartel",
   eventsEmpty: "Próximas fechas por confirmar. Escríbenos para booking.",
   eventsMetaTitle: "Eventos | Mara Ghodoy",
   eventsMetaDescription:

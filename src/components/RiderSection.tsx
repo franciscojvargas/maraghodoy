@@ -17,7 +17,7 @@ function Group({
   return (
     <div>
       <h3 className="flex items-baseline gap-3 text-xs font-medium uppercase tracking-[0.18em] text-white">
-        <span className="text-[10px] tabular-nums text-neutral-500">{index}</span>
+        <span className="text-[10px] tabular-nums text-neutral-400">{index}</span>
         {title}
       </h3>
       <ul className="mt-4 space-y-2.5">

@@ -92,9 +92,9 @@ export default function HomeClient() {
   return (
     <>
       {showMobile && (
-        <div className="md:hidden max-md:h-full">
+        <main className="md:hidden max-md:h-full">
           <MobileContent />
-        </div>
+        </main>
       )}
       {showDesktop && (
         <div className="hidden md:block">

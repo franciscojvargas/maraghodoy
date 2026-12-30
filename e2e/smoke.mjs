@@ -244,6 +244,15 @@ try {
       eventNames.slice(0, 3).join(" | ")
     );
 
+    // Cada cartel se anuncia con fiesta y fecha: sólo con la sala, los de
+    // Cosmos Club o Pandora sonaban todos igual en un lector de pantalla.
+    const posterNames = [...rawEventos.matchAll(/aria-label="(Cartel: [^"]+)"/g)].map((m) => m[1]);
+    check(
+      "/eventos: cada cartel tiene un nombre accesible distinto",
+      posterNames.length > 0 && new Set(posterNames).size === posterNames.length,
+      `${new Set(posterNames).size}/${posterNames.length}`
+    );
+
     // Sin partir por pasado/futuro: el HTML no puede depender del día del build.
     const descending = eventDates.every((d, i) => i === 0 || d <= eventDates[i - 1]);
     check(
@@ -417,6 +426,18 @@ try {
       (await dp.locator("#media h3", { hasText: "Prensa" }).count()) === 1
   );
 
+  // "Ver todos" despliega la lista en la misma página y lo anuncia.
+  const seeAll = dp.locator("#eventos button[aria-expanded]");
+  const teaserRows = await dp.locator("#eventos li").count();
+  await seeAll.click();
+  check(
+    "eventos: \"Ver todos\" despliega la lista y lo anuncia",
+    await eventually(
+      async () =>
+        (await seeAll.getAttribute("aria-expanded")) === "true" && (await dp.locator("#eventos li").count()) > teaserRows
+    )
+  );
+
   await toTop(dp);
 
   await dp.locator('header a[hreflang="en"]').click();
@@ -576,6 +597,7 @@ try {
   await mp.goto(BASE, { waitUntil: "networkidle" });
   await hydrated(mp);
   check("móvil: slider visible", await mp.locator("h1").first().isVisible());
+  check("móvil: la home tiene un único <main>", (await mp.locator("main").count()) === 1);
 
   const trackY = () =>
     mp.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector(".slider-track")).transform).m42);
@@ -755,6 +777,53 @@ try {
     "móvil: en /eventos la cabecera toma fondo al hacer scroll",
     headerBg !== "rgba(0, 0, 0, 0)" && headerBg !== "transparent",
     headerBg
+  );
+
+  // El visor en el móvil: deslizar cambia de cartel, pero con zoom el gesto es
+  // para leerlo, y Atrás lo cierra sin salir de la página.
+  await mp.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const viewer = mp.locator('[role="dialog"][aria-modal="true"]');
+  const viewerSrc = () => viewer.locator("img").getAttribute("src");
+  const viewerClosed = () => eventually(async () => (await viewer.count()) === 0);
+  const swipeLeft = async () => {
+    await viewer.evaluate((el) => {
+      const touch = (x) => [new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 })];
+      el.dispatchEvent(new TouchEvent("touchstart", { touches: touch(300), changedTouches: touch(300), bubbles: true }));
+      el.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: touch(150), bubbles: true }));
+    });
+    await frames(mp);
+  };
+  const firstPoster = mp.locator("main li button").first();
+  await firstPoster.tap();
+  await viewer.waitFor();
+  const poster1 = await viewerSrc();
+  await swipeLeft();
+  const poster2 = await viewerSrc();
+  check("móvil: deslizar en el visor pasa al siguiente cartel", poster2 !== poster1, `${poster1} -> ${poster2}`);
+  const cdp = await mobile.newCDPSession(mp);
+  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2.5 });
+  await eventually(() => mp.evaluate(() => window.visualViewport.scale > 2));
+  await swipeLeft();
+  check("móvil: con zoom, desplazarse no cambia de cartel", (await viewerSrc()) === poster2, await viewerSrc());
+  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await mp.goBack();
+  check(
+    "móvil: Atrás cierra el visor y no sale de /eventos",
+    (await viewerClosed()) && new URL(mp.url()).pathname === "/eventos",
+    mp.url()
+  );
+  // Cerrado con el aspa no deja entradas de más: el siguiente Atrás sí sale.
+  await firstPoster.tap();
+  await viewer.waitFor();
+  await frames(mp);
+  await viewer.locator("button").first().tap();
+  await viewerClosed();
+  await frames(mp);
+  await mp.goBack();
+  check(
+    "móvil: tras cerrar con el aspa, Atrás vuelve a la página anterior",
+    await eventually(() => new URL(mp.url()).pathname === "/"),
+    mp.url()
   );
   await mobile.close();
 
