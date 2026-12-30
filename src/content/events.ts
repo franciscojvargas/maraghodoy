@@ -335,6 +335,18 @@ export const events: readonly EventItem[] = [
     party: "Helion",
     lineup: ["Grace Dahl", "Duckman", "Javibet"],
   },
+  {
+    id: "2027-01-01-elysium-oscura",
+    date: "2027-01-01T16:00:00+01:00",
+    endDate: "2027-01-02T07:00:00+01:00",
+    venue: "Elysium",
+    city: "Sevilla",
+    country: "ES",
+    poster: "2027-01-01-elysium-oscura",
+    party: "Oscura Special Day One",
+    note: "b2b Dygø · 15 h",
+    lineup: ["D-Leria", "Kameliia", "Kuss", "Sicion", "Marcal", "Stephanie Sykes", "Bastet", "Inpass", "Dygø", "MQZ", "Morvo", "RNGD", "Restricted Vision", "Ubertek", "666"],
+  },
 ];
 
 /**
